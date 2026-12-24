@@ -511,6 +511,9 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
           tools,
           stopWhen: stepCountIs(input.maxSteps ?? 8),
           temperature: 0.2,
+          // Keep per-provider retries low so 429s fail over quickly to the Groq fallback
+          maxRetries: 1,
+          abortSignal: AbortSignal.timeout(60_000),
         });
 
         for await (const part of result.fullStream) {
