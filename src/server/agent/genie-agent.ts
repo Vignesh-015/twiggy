@@ -35,6 +35,7 @@ export interface GenieEvent {
     | 'tool_call'
     | 'tool_result'
     | 'cart_updated'
+    | 'preview_card'
     | 'confirmation_state'
     | 'order_placed'
     | 'meta';
@@ -59,6 +60,7 @@ export interface RunGenieTurnResult {
   toolTrace: ToolTraceEntry[];
   /** Raw AI SDK v6 response messages including providerOptions/thoughtSignature for DB replay. */
   responseMessages: unknown[];
+  previewCard: Record<string, unknown> | null;
   confirmationState: SessionConfirmState & {
     unlocked: boolean;
     total: number | null;
@@ -265,6 +267,7 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
   // 3. Connect to the real MCP server over Streamable HTTP with the user's bearer token
   const mcpClient = await connectMcp(input.mcpUrl, input.bearerToken);
   const toolTrace: ToolTraceEntry[] = [];
+  let previewCard: Record<string, unknown> | null = null;
   let orderPlaced: Record<string, unknown> | null = null;
   let callCounter = 0;
 
@@ -344,6 +347,8 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
         where: { id: session!.id },
         data: { ...confirmState },
       });
+      previewCard = parsed.data as Record<string, unknown>;
+      emit({ type: 'preview_card', data: { preview: previewCard } });
       emitConfirmState(false);
     }
 
@@ -355,9 +360,10 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
         where: { id: session!.id },
         data: { ...EMPTY_CONFIRM_STATE },
       });
-      emit({ type: 'order_placed', data: { order: orderPlaced } });
+      // Emit cleared cart BEFORE order_placed so UI never gets stuck showing stale items
       const freshCart = await getCartView({ prisma: input.prisma, clock: input.clock }, input.user);
       emit({ type: 'cart_updated', data: { cart: freshCart } });
+      emit({ type: 'order_placed', data: { order: orderPlaced } });
       emitConfirmState(false);
     }
 
@@ -589,6 +595,7 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
     assistantText,
     toolTrace,
     responseMessages,
+    previewCard,
     confirmationState: {
       ...confirmState,
       unlocked: placeOrderUnlockedInitially && !orderPlaced,

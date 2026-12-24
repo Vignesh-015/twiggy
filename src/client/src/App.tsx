@@ -71,7 +71,41 @@ export function App() {
 
   function handleOrderPlaced(order: OrderView) {
     setLastOrderId(order.id);
+    // Clear cart state immediately AND re-fetch from server so the Live Cart panel
+    // can never remain stuck showing items from a completed order.
+    setCart({
+      restaurant: null,
+      items: [],
+      item_count: 0,
+      subtotal: 0,
+      delivery_fee: 0,
+      total: 0,
+      eta_minutes: null,
+      profile_budget: user?.defaultBudget ?? null,
+      budget_exceeded: false,
+      requires_high_value_confirm: false,
+      has_safety_issues: false,
+      safety_issues: [],
+    });
+    api
+      .getCart()
+      .then(setCart)
+      .catch(() => undefined);
+  }
+
+  function handleTrackOrder(orderId: string) {
+    setLastOrderId(orderId);
     setTab('orders');
+  }
+
+  function handleTabChange(nextTab: Tab) {
+    setTab(nextTab);
+    if (nextTab === 'chat' && user) {
+      api
+        .getCart()
+        .then(setCart)
+        .catch(() => undefined);
+    }
   }
 
   async function handleCopyToken() {
@@ -134,7 +168,7 @@ export function App() {
             <button
               key={id}
               type="button"
-              onClick={() => setTab(id)}
+              onClick={() => handleTabChange(id)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                 tab === id
                   ? 'bg-orange-100 text-orange-800'
@@ -164,6 +198,7 @@ export function App() {
             cart={cart}
             onCartUpdated={setCart}
             onOrderPlaced={handleOrderPlaced}
+            onTrackOrder={handleTrackOrder}
           />
         )}
         {tab === 'orders' && (

@@ -1,4 +1,11 @@
-import type { CartView, ChatMessage, ChatSessionSummary, OrderView, UserProfile } from './types';
+import type {
+  CartView,
+  ChatMessage,
+  ChatSessionSummary,
+  OrderView,
+  RecommendedDish,
+  UserProfile,
+} from './types';
 
 const TOKEN_STORAGE_KEY = 'twiggy_jwt';
 
@@ -170,6 +177,11 @@ export const api = {
     }),
 
   getCart: () => apiFetch<CartView>('/api/cart'),
+
+  getRecommendedDishes: (limit = 16) =>
+    apiFetch<{ city: string; diet: string; allergens: string[]; count: number; dishes: RecommendedDish[] }>(
+      `/api/restaurants/discover/dishes?limit=${encodeURIComponent(String(limit))}`,
+    ),
 
   updateCartItem: (dishId: string, quantity: number) =>
     apiFetch<CartView>(`/api/cart/items/${encodeURIComponent(dishId)}`, {

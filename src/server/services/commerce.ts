@@ -374,16 +374,138 @@ export async function invalidatePendingConfirmations(
   userId: string,
   clock: Clock,
 ): Promise<void> {
-  await prisma.orderConfirmation.updateMany({
-    where: {
-      userId,
-      usedAt: null,
-      cancelledAt: null,
+  await prisma.$transaction([
+    prisma.orderConfirmation.updateMany({
+      where: {
+        userId,
+        usedAt: null,
+        cancelledAt: null,
+      },
+      data: {
+        cancelledAt: clock(),
+      },
+    }),
+    prisma.chatSession.updateMany({
+      where: {
+        userId,
+        OR: [
+          { pendingConfirmationToken: { not: null } },
+          { awaitingFirstConfirm: true },
+          { awaitingHighValueConfirm: true },
+          { firstConfirmDone: true },
+          { highValueConfirmDone: true },
+          { budgetOverrideDone: true },
+        ],
+      },
+      data: {
+        pendingConfirmationToken: null,
+        pendingMaxTotal: null,
+        awaitingFirstConfirm: false,
+        awaitingHighValueConfirm: false,
+        firstConfirmDone: false,
+        highValueConfirmDone: false,
+        budgetOverrideDone: false,
+      },
+    }),
+  ]);
+}
+
+/**
+ * Returns a diverse list of safe dishes from open restaurants in the user's city,
+ * strictly filtered by the user's diet and allergens (fail closed).
+ */
+export async function getRecommendedDishes(
+  deps: CommerceDeps,
+  user: AuthUserContext,
+  limit = 16,
+) {
+  const clock = deps.clock ?? systemClock;
+  const maxItems = Math.min(Math.max(limit, 1), 30);
+  const city = normalizeCity(user.city);
+
+  const restaurants = await deps.prisma.restaurant.findMany({
+    where: { city, is_open: true },
+    include: {
+      dishes: {
+        orderBy: [{ rating: 'desc' }, { price: 'asc' }],
+      },
     },
-    data: {
-      cancelledAt: clock(),
-    },
+    orderBy: [{ rating: 'desc' }, { id: 'asc' }],
   });
+
+  const profile = { diet: user.diet, allergens: user.allergens };
+  const picked: Array<{
+    dish_id: string;
+    name: string;
+    price: number;
+    rating: number;
+    veg_type: VegType;
+    jain_friendly: boolean;
+    spice_level: number;
+    prep_minutes: number;
+    restaurant_id: string;
+    restaurant_name: string;
+    cuisine: string;
+    city: string;
+    eta_minutes: number;
+  }> = [];
+
+  const seenNames = new Set<string>();
+  const openRestaurants = restaurants.filter((r) => isRestaurantOpenNow(r, clock));
+  // Prefer open restaurants now; fall back gracefully to is_open=true catalog if late night IST
+  const poolRestaurants = openRestaurants.length > 0 ? openRestaurants : restaurants;
+
+  // Round-robin across restaurants for cuisine & dish variety
+  const safeByRestaurant = poolRestaurants.map((r) => ({
+    restaurant: r,
+    eta: estimateDeliveryEtaMinutes(
+      r.dishes[0]?.prep_minutes ?? 15,
+      haversineDistanceKm(user.lat, user.lng, r.lat, r.lng),
+    ),
+    dishes: r.dishes.filter((d) => checkDishAllowedForUser(d, profile).ok),
+  }));
+
+  let round = 0;
+  while (picked.length < maxItems && round < 10) {
+    let addedInRound = false;
+    for (const entry of safeByRestaurant) {
+      if (picked.length >= maxItems) break;
+      const dish = entry.dishes[round];
+      if (!dish) continue;
+      const baseName = dish.name.replace(/\s*\((Regular|Large|Combo|Special)\)$/i, '').trim().toLowerCase();
+      if (seenNames.has(baseName) && round < 4) continue;
+      seenNames.add(baseName);
+      addedInRound = true;
+      picked.push({
+        dish_id: dish.id,
+        name: sanitizeCatalogText(dish.name, 120),
+        price: dish.price,
+        rating: dish.rating,
+        veg_type: dish.veg_type,
+        jain_friendly: dish.jain_friendly,
+        spice_level: dish.spice_level,
+        prep_minutes: dish.prep_minutes,
+        restaurant_id: entry.restaurant.id,
+        restaurant_name: sanitizeCatalogText(entry.restaurant.name, 100),
+        cuisine: entry.restaurant.cuisine,
+        city: entry.restaurant.city,
+        eta_minutes: estimateDeliveryEtaMinutes(
+          dish.prep_minutes,
+          haversineDistanceKm(user.lat, user.lng, entry.restaurant.lat, entry.restaurant.lng),
+        ),
+      });
+    }
+    if (!addedInRound) break;
+    round++;
+  }
+
+  return {
+    city,
+    diet: user.diet,
+    allergens: parseUserAllergens(user.allergens) ?? [],
+    count: picked.length,
+    dishes: picked,
+  };
 }
 
 export async function getCartView(deps: CommerceDeps, user: AuthUserContext) {
@@ -603,10 +725,23 @@ export async function addToCart(
       });
     }
 
-    // Any cart edit cancels pending confirmations so stale previews can never be placed.
+    // Any cart edit cancels pending confirmations AND resets chat session confirmation locks
+    // so stale previews can never be placed after +/- or remove edits.
     await tx.orderConfirmation.updateMany({
       where: { userId: user.id, usedAt: null, cancelledAt: null },
       data: { cancelledAt: clock() },
+    });
+    await tx.chatSession.updateMany({
+      where: { userId: user.id },
+      data: {
+        pendingConfirmationToken: null,
+        pendingMaxTotal: null,
+        awaitingFirstConfirm: false,
+        awaitingHighValueConfirm: false,
+        firstConfirmDone: false,
+        highValueConfirmDone: false,
+        budgetOverrideDone: false,
+      },
     });
   });
 
@@ -626,6 +761,18 @@ export async function clearCart(deps: CommerceDeps, user: AuthUserContext) {
       await tx.orderConfirmation.updateMany({
         where: { userId: user.id, usedAt: null, cancelledAt: null },
         data: { cancelledAt: clock() },
+      });
+      await tx.chatSession.updateMany({
+        where: { userId: user.id },
+        data: {
+          pendingConfirmationToken: null,
+          pendingMaxTotal: null,
+          awaitingFirstConfirm: false,
+          awaitingHighValueConfirm: false,
+          firstConfirmDone: false,
+          highValueConfirmDone: false,
+          budgetOverrideDone: false,
+        },
       });
     });
   }
@@ -957,11 +1104,23 @@ export async function placeOrder(
       },
     });
 
-    // Clear the user's cart atomically
+    // Clear the user's cart and any chat confirmation lock atomically
     await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
     await tx.cart.update({
       where: { id: cart.id },
       data: { restaurantId: null },
+    });
+    await tx.chatSession.updateMany({
+      where: { userId: user.id },
+      data: {
+        pendingConfirmationToken: null,
+        pendingMaxTotal: null,
+        awaitingFirstConfirm: false,
+        awaitingHighValueConfirm: false,
+        firstConfirmDone: false,
+        highValueConfirmDone: false,
+        budgetOverrideDone: false,
+      },
     });
 
     return formatOrder(order);

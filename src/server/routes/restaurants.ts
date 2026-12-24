@@ -4,7 +4,11 @@ import { z } from 'zod';
 import { VEG_TYPES } from '../../shared/constants.js';
 import type { Clock } from '../../shared/time.js';
 import { createRequireAuth } from '../middleware/auth.js';
-import { getRestaurantMenu, searchRestaurants } from '../services/commerce.js';
+import {
+  getRecommendedDishes,
+  getRestaurantMenu,
+  searchRestaurants,
+} from '../services/commerce.js';
 
 const SearchQuerySchema = z.object({
   city: z.string().trim().min(1).max(64).optional(),
@@ -66,6 +70,20 @@ export function createRestaurantsRouter(
       next(err);
     }
   });
+
+  router.get(
+    '/discover/dishes',
+    requireAuth,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const limit = z.coerce.number().int().min(1).max(30).optional().parse(req.query.limit);
+        const result = await getRecommendedDishes(deps, req.user!, limit ?? 16);
+        res.status(200).json(result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   router.get('/:id/menu', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
     try {

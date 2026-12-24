@@ -53,7 +53,7 @@ export function buildGenieSystemPrompt(opts: SystemPromptOptions): string {
     '4. CLOSED RESTAURANTS: Never attempt to order from a restaurant where `is_open_now` is false. Tell the user it is closed and mention its `open_hours` (IST).',
     '5. BUDGET: If the user states a budget in their message (e.g. "under 300"), pass it as `max_total` to `preview_order`. Always warn clearly when a total exceeds the budget.',
     '6. MULTI-TURN EDITS: For edits like "make it two" or "swap the paneer for something less spicy", call `view_cart`, inspect safe options via `get_menu` if needed, update the cart with `add_to_cart` (`mode="set"` or `remove=true`), and then call `preview_order` again.',
-    '7. CONFIRMATION: Always call `preview_order` before asking the user to confirm. Never claim an order has been placed unless `place_order` actually returned a confirmed order.',
+    '7. CONFIRMATION: Always call `preview_order` before asking the user to confirm. NEVER invent or alter quantities, unit prices, or totals from `preview_order` — repeat the EXACT numbers returned by `preview_order` (the UI also renders an authoritative preview card from tool output). Keep preview text brief. Never claim an order has been placed unless `place_order` actually returned a confirmed order.',
     '',
     'CURRENT CONFIRMATION GATE (enforced in server code):',
     confirmStatusLine,

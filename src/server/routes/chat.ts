@@ -52,6 +52,8 @@ function toPublicToolTrace(raw: unknown): unknown {
   return {
     tools: Array.isArray(obj.tools) ? obj.tools : [],
     ...(obj.meta ? { meta: obj.meta } : {}),
+    ...(obj.previewCard ? { previewCard: obj.previewCard } : {}),
+    ...(obj.orderCard ? { orderCard: obj.orderCard } : {}),
   };
 }
 
@@ -257,6 +259,8 @@ export function createChatRouter(
             tools: result.toolTrace,
             meta: result.meta,
             responseMessages: result.responseMessages,
+            ...(result.previewCard ? { previewCard: result.previewCard } : {}),
+            ...(result.orderPlaced ? { orderCard: result.orderPlaced } : {}),
           } as unknown as object,
         },
       });

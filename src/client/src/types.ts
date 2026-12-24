@@ -30,6 +30,22 @@ export interface RestaurantInfo {
   distance_km: number;
 }
 
+export interface RecommendedDish {
+  dish_id: string;
+  name: string;
+  price: number;
+  rating: number;
+  veg_type: 'veg' | 'egg' | 'nonveg';
+  jain_friendly: boolean;
+  spice_level: number;
+  prep_minutes: number;
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  city: string;
+  eta_minutes: number;
+}
+
 export interface CartItem {
   dish_id: string;
   name: string;
@@ -56,6 +72,35 @@ export interface CartView {
   requires_high_value_confirm: boolean;
   has_safety_issues: boolean;
   safety_issues: Array<{ dishId: string; code: string; message: string }>;
+}
+
+export interface PreviewCardData {
+  confirmation_token: string;
+  expires_at: string;
+  ttl_minutes: number;
+  restaurant: {
+    id: string;
+    name: string;
+    city: string;
+    cuisine: string;
+    is_open_now: boolean;
+    eta_minutes: number;
+  };
+  items: Array<{
+    dish_id: string;
+    name: string;
+    unit_price: number;
+    quantity: number;
+    line_total: number;
+  }>;
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  delivery_address: string;
+  max_total: number | null;
+  budget_exceeded: boolean;
+  requires_high_value_confirm: boolean;
+  high_value_threshold: number;
 }
 
 export interface OrderView {
@@ -109,6 +154,8 @@ export interface ChatMessage {
   toolTrace?: {
     tools: ToolTraceEntry[];
     meta?: ChatMessageMeta;
+    previewCard?: PreviewCardData | null;
+    orderCard?: OrderView | null;
   } | null;
   createdAt: string;
 }
@@ -138,4 +185,3 @@ export interface ChatSessionSummary {
   } | null;
   updatedAt: string;
 }
-
