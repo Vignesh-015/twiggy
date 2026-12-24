@@ -14,6 +14,7 @@ import { checkDatabaseConnection, prisma as defaultPrisma } from './db.js';
 import { createMcpRouter } from './mcp/router.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createCartRouter } from './routes/cart.js';
+import { createChatRouter } from './routes/chat.js';
 import { createEvalRouter } from './routes/eval.js';
 import { createOrdersRouter } from './routes/orders.js';
 import { createRestaurantsRouter } from './routes/restaurants.js';
@@ -25,6 +26,7 @@ export interface AppDependencies {
   checkDb?: () => Promise<boolean>;
   clock?: Clock;
   staticDir?: string;
+  mcpUrl?: string;
 }
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +66,7 @@ export function createApp(deps: AppDependencies = {}): Express {
   app.use('/api/eval', createEvalRouter(db));
   app.use('/api/restaurants', createRestaurantsRouter(db, clock));
   app.use('/api/cart', createCartRouter(db, clock));
+  app.use('/api/chat', createChatRouter(db, { clock, mcpUrl: deps.mcpUrl }));
   app.use('/api/orders', createOrdersRouter(db, clock));
 
   // Unknown API routes always return JSON 404 rather than SPA HTML

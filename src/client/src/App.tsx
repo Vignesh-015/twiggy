@@ -1,59 +1,233 @@
 import { useEffect, useState } from 'react';
+import {
+  Check,
+  Copy,
+  KeyRound,
+  LogOut,
+  MessageSquare,
+  Package,
+  Sparkles,
+  User,
+} from 'lucide-react';
+import { api, getStoredJwt, setStoredJwt } from './api';
+import { AuthView } from './components/AuthView';
+import { ChatView } from './components/ChatView';
+import { OrdersView } from './components/OrdersView';
+import { ProfileView } from './components/ProfileView';
+import type { CartView, OrderView, UserProfile } from './types';
 
-interface HealthResponse {
-  status: string;
-  service: string;
-  db: string;
-  timestamp: string;
-}
+type Tab = 'chat' | 'orders' | 'profile';
 
 export function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [tab, setTab] = useState<Tab>('chat');
+  const [cart, setCart] = useState<CartView | null>(null);
+  const [lastOrderId, setLastOrderId] = useState<string | null>(null);
+  const [oneTimeToken, setOneTimeToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    fetch('/health')
-      .then(async (res) => {
-        const data = (await res.json()) as HealthResponse;
-        if (active) setHealth(data);
+    const jwt = getStoredJwt();
+    if (!jwt) {
+      setBooting(false);
+      return;
+    }
+
+    Promise.all([api.me(), api.getCart()])
+      .then(([meRes, cartRes]) => {
+        setUser(meRes.user);
+        setCart(cartRes);
       })
       .catch(() => {
-        if (active) setError('Could not reach /health endpoint.');
-      });
-    return () => {
-      active = false;
-    };
+        setStoredJwt(null);
+      })
+      .finally(() => setBooting(false));
   }, []);
 
+  function handleAuthenticated(
+    jwt: string,
+    profile: UserProfile,
+    newMcpToken?: string,
+  ) {
+    setStoredJwt(jwt);
+    setUser(profile);
+    if (newMcpToken) {
+      setOneTimeToken(newMcpToken);
+    }
+    api
+      .getCart()
+      .then(setCart)
+      .catch(() => undefined);
+  }
+
+  function handleLogout() {
+    setStoredJwt(null);
+    setUser(null);
+    setCart(null);
+    setTab('chat');
+    setOneTimeToken(null);
+  }
+
+  function handleOrderPlaced(order: OrderView) {
+    setLastOrderId(order.id);
+    setTab('orders');
+  }
+
+  async function handleCopyToken() {
+    if (!oneTimeToken) return;
+    try {
+      await navigator.clipboard.writeText(oneTimeToken);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  if (booting) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-50 text-sm text-stone-500">
+        Loading Twiggy Genie...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthView onAuthenticated={handleAuthenticated} />;
+  }
+
+  const navItems: Array<{ id: Tab; label: string; icon: typeof MessageSquare }> = [
+    { id: 'chat', label: 'Genie Chat', icon: MessageSquare },
+    { id: 'orders', label: 'Orders', icon: Package },
+    { id: 'profile', label: 'Profile & MCP', icon: User },
+  ];
+
   return (
-    <main className="min-h-screen flex items-center justify-center p-6">
-      <section className="w-full max-w-md rounded-2xl bg-white border border-stone-200 p-6 shadow-sm space-y-4">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">
+    <div className="h-screen flex flex-col bg-stone-50 overflow-hidden">
+      {/* Top Navbar */}
+      <header className="shrink-0 bg-white border-b border-stone-200 px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-8 w-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <span className="font-bold text-stone-900 tracking-tight truncate">
             Twiggy Genie
-          </p>
-          <h1 className="text-2xl font-bold text-stone-900">Phase 1 Scaffold Ready</h1>
-          <p className="text-sm text-stone-600">
-            Express, Prisma (MySQL/TiDB), React, Vite, and Tailwind are wired together in a single deployable service.
-          </p>
+          </span>
+          <div className="hidden md:flex items-center gap-1.5 ml-2">
+            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+              {user.diet}
+            </span>
+            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] text-stone-600">
+              {user.city}
+            </span>
+            {user.allergens.length > 0 && (
+              <span className="rounded-full bg-red-50 border border-red-200 px-2 py-0.5 text-[11px] text-red-700">
+                no {user.allergens.join(', ')}
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="rounded-xl bg-stone-50 border border-stone-200 p-4 text-sm space-y-1">
-          <div className="font-medium text-stone-800">Server health check</div>
-          {error && <p className="text-red-600">{error}</p>}
-          {!error && !health && <p className="text-stone-500">Checking /health...</p>}
-          {health && (
-            <dl className="grid grid-cols-2 gap-1 text-stone-700">
-              <dt className="text-stone-500">Status</dt>
-              <dd className="font-mono">{health.status}</dd>
-              <dt className="text-stone-500">Database</dt>
-              <dd className="font-mono">{health.db}</dd>
-            </dl>
-          )}
+        <nav className="flex items-center gap-1">
+          {navItems.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                tab === id
+                  ? 'bg-orange-100 text-orange-800'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="ml-1 inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-stone-500 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
+            title="Sign out"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
+        </nav>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {tab === 'chat' && (
+          <ChatView
+            user={user}
+            cart={cart}
+            onCartUpdated={setCart}
+            onOrderPlaced={handleOrderPlaced}
+          />
+        )}
+        {tab === 'orders' && (
+          <div className="flex-1 overflow-y-auto">
+            <OrdersView highlightOrderId={lastOrderId} />
+          </div>
+        )}
+        {tab === 'profile' && (
+          <div className="flex-1 overflow-y-auto">
+            <ProfileView
+              user={user}
+              onUserUpdated={setUser}
+              onNewMcpToken={(tok) => setOneTimeToken(tok)}
+            />
+          </div>
+        )}
+      </main>
+
+      {/* One-time MCP Token Modal */}
+      {oneTimeToken && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-stone-200 p-6 shadow-xl space-y-4">
+            <div className="flex items-center gap-2 text-stone-900">
+              <KeyRound className="h-5 w-5 text-orange-500" />
+              <h3 className="text-lg font-semibold">Save Your MCP Bearer Token</h3>
+            </div>
+            <p className="text-sm text-stone-600">
+              This token is shown <strong>only once</strong>. We store only its SHA-256 hash. Copy it now if you want to connect MCP Inspector or Claude Desktop.
+            </p>
+            <div className="rounded-xl bg-stone-900 text-stone-100 p-3 font-mono text-xs break-all">
+              {oneTimeToken}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyToken()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-medium text-stone-800 hover:bg-stone-50 cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy token
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOneTimeToken(null);
+                  setCopied(false);
+                }}
+                className="rounded-xl bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                I saved it
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
-    </main>
+      )}
+    </div>
   );
 }
-
