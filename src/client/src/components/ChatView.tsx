@@ -31,6 +31,7 @@ import type {
 } from '../types';
 import {
   ChatMarkdown,
+  CuisinePhotoStrip,
   cuisineVisual,
   DishCarousel,
   OrderPreviewCard,
@@ -90,7 +91,7 @@ function ToolTrace({
           {tools.map((t) => (
             <li
               key={t.id}
-              className="rounded-lg bg-stone-50 border border-stone-200 px-2 py-1 text-[11px]"
+              className="rounded-lg bg-white/95 border border-stone-200 px-2 py-1 text-[11px] shadow-2xs"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-mono text-stone-800">
@@ -380,8 +381,8 @@ export function ChatView({
   const cartDisabled = cartBusy || streaming;
 
   const cartPanel = (
-    <div className="flex flex-col h-full bg-white border-l border-stone-200">
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-stone-200">
+    <div className="flex flex-col h-full twiggy-glass-strong border-l border-white/70">
+      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-orange-100/80">
         <div className="flex items-center gap-2 font-semibold text-sm text-stone-900">
           <ShoppingBag className="h-4 w-4 text-orange-500" />
           <span>Live Cart</span>
@@ -531,12 +532,12 @@ export function ChatView({
     (confirmState.awaitingFirstConfirm || confirmState.awaitingHighValueConfirm) && !streaming;
 
   return (
-    <div className="flex-1 min-h-0 flex justify-center overflow-hidden bg-stone-50">
-      <div className="flex flex-1 min-h-0 w-full max-w-[1220px] bg-white lg:border-x border-stone-200 relative overflow-hidden">
+    <div className="flex-1 min-h-0 flex justify-center overflow-hidden p-0 lg:p-3">
+      <div className="flex flex-1 min-h-0 w-full max-w-[1220px] twiggy-glass lg:rounded-3xl lg:border border-white/80 lg:shadow-lg relative overflow-hidden">
         {/* Centered Chat Column (~850px max) */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Session Bar */}
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-stone-200 bg-white">
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-orange-100/80 bg-white/80">
             <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
               <button
                 type="button"
@@ -575,18 +576,18 @@ export function ChatView({
           <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-3">
             <div className="max-w-[850px] mx-auto space-y-3">
               {messages.length === 0 && !streaming && (
-                <div className="py-3 space-y-4">
-                  <div className="rounded-2xl bg-gradient-to-br from-orange-50 via-amber-50/70 to-white border border-orange-200/70 p-4 sm:p-5 space-y-2.5">
+                <div className="py-2 space-y-3.5">
+                  <div className="rounded-2xl bg-gradient-to-br from-orange-500/95 via-amber-500/95 to-rose-500/90 text-white p-4 sm:p-5 shadow-md space-y-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="h-9 w-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <div className="h-9 w-9 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0 backdrop-blur-xs">
                         <Sparkles className="h-5 w-5" />
                       </div>
                       <div>
-                        <h2 className="text-base sm:text-lg font-bold text-stone-900">
+                        <h2 className="text-base sm:text-lg font-bold leading-snug">
                           Hey {user.name.split(' ')[0]}, what sounds good in {user.city}?
                         </h2>
-                        <p className="text-xs text-stone-600">
-                          Enforcing <strong className="text-stone-800">{user.diet}</strong>
+                        <p className="text-xs text-white/90">
+                          Enforcing <strong>{user.diet}</strong>
                           {user.allergens.length > 0
                             ? ` & blocking ${user.allergens.join(', ')}`
                             : ''}{' '}
@@ -595,19 +596,27 @@ export function ChatView({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5 pt-1">
+                    <div className="flex flex-wrap gap-1.5">
                       {starterPrompts.map((prompt) => (
                         <button
                           key={prompt}
                           type="button"
                           onClick={() => void sendMessage(prompt)}
-                          className="rounded-full bg-white border border-stone-200 hover:border-orange-300 hover:bg-orange-50/60 px-3 py-1 text-xs font-medium text-stone-700 transition cursor-pointer"
+                          className="rounded-full bg-white/95 hover:bg-white text-stone-800 px-3 py-1 text-xs font-medium shadow-xs transition cursor-pointer"
                         >
                           {prompt}
                         </button>
                       ))}
                     </div>
                   </div>
+
+                  {/* Slow, seamless local food-photo carousel */}
+                  <CuisinePhotoStrip
+                    onSelectCuisine={(cuisine) => {
+                      setInput(`Find open ${cuisine} options in ${user.city}`);
+                      inputRef.current?.focus();
+                    }}
+                  />
 
                   <DishCarousel
                     dishes={recommendedDishes}
@@ -636,8 +645,8 @@ export function ChatView({
                     <div
                       className={`max-w-[90%] sm:max-w-[82%] rounded-2xl px-3.5 py-2 text-sm shadow-xs ${
                         msg.role === 'user'
-                          ? 'bg-orange-500 text-white'
-                          : 'bg-white border border-stone-200 text-stone-800'
+                          ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white'
+                          : 'bg-white/95 border border-stone-200/90 text-stone-900'
                       }`}
                     >
                       {msg.role === 'assistant' ? (
@@ -740,7 +749,7 @@ export function ChatView({
           {/* Composer */}
           <form
             onSubmit={handleSubmit}
-            className="border-t border-stone-200 bg-white px-3 sm:px-5 py-2.5"
+            className="border-t border-orange-100/80 bg-white/88 px-3 sm:px-5 py-2.5"
           >
             <div className="max-w-[850px] mx-auto flex items-center gap-2">
               <input

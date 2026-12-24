@@ -12,34 +12,75 @@ import {
   Star,
 } from 'lucide-react';
 import type { OrderView, PreviewCardData, RecommendedDish } from '../types';
+import { CUISINE_PHOTOS } from './AmbientBackdrop';
 
-export function cuisineVisual(cuisine: string): { emoji: string; gradient: string } {
+export function cuisineVisual(cuisine: string): {
+  emoji: string;
+  gradient: string;
+  photo: string;
+} {
   const key = cuisine.trim().toLowerCase();
   if (key.includes('south indian')) {
-    return { emoji: '🥞', gradient: 'from-amber-400 via-orange-400 to-amber-600' };
+    return {
+      emoji: '🥞',
+      gradient: 'from-amber-400 via-orange-400 to-amber-600',
+      photo: '/food/south-indian.jpg',
+    };
   }
   if (key.includes('north indian')) {
-    return { emoji: '🍛', gradient: 'from-orange-500 via-red-400 to-amber-500' };
+    return {
+      emoji: '🍛',
+      gradient: 'from-orange-500 via-red-400 to-amber-500',
+      photo: '/food/north-indian.jpg',
+    };
   }
   if (key.includes('biryani')) {
-    return { emoji: '🍲', gradient: 'from-amber-500 via-orange-600 to-rose-600' };
+    return {
+      emoji: '🍲',
+      gradient: 'from-amber-500 via-orange-600 to-rose-600',
+      photo: '/food/biryani.jpg',
+    };
   }
   if (key.includes('chinese')) {
-    return { emoji: '🍜', gradient: 'from-rose-500 via-red-500 to-orange-500' };
+    return {
+      emoji: '🍜',
+      gradient: 'from-rose-500 via-red-500 to-orange-500',
+      photo: '/food/chinese.jpg',
+    };
   }
   if (key.includes('street food')) {
-    return { emoji: '🌮', gradient: 'from-yellow-400 via-orange-400 to-pink-500' };
+    return {
+      emoji: '🌮',
+      gradient: 'from-yellow-400 via-orange-400 to-pink-500',
+      photo: '/food/street-food.jpg',
+    };
   }
   if (key.includes('healthy')) {
-    return { emoji: '🥗', gradient: 'from-emerald-400 via-teal-500 to-green-600' };
+    return {
+      emoji: '🥗',
+      gradient: 'from-emerald-400 via-teal-500 to-green-600',
+      photo: '/food/healthy.jpg',
+    };
   }
   if (key.includes('dessert')) {
-    return { emoji: '🍰', gradient: 'from-pink-400 via-rose-400 to-fuchsia-500' };
+    return {
+      emoji: '🍰',
+      gradient: 'from-pink-400 via-rose-400 to-fuchsia-500',
+      photo: '/food/dessert.jpg',
+    };
   }
   if (key.includes('seafood')) {
-    return { emoji: '🦐', gradient: 'from-sky-400 via-cyan-500 to-blue-600' };
+    return {
+      emoji: '🦐',
+      gradient: 'from-sky-400 via-cyan-500 to-blue-600',
+      photo: '/food/seafood.jpg',
+    };
   }
-  return { emoji: '🍽️', gradient: 'from-stone-400 via-orange-400 to-amber-500' };
+  return {
+    emoji: '🍽️',
+    gradient: 'from-stone-400 via-orange-400 to-amber-500',
+    photo: '/food/north-indian.jpg',
+  };
 }
 
 export function ChatMarkdown({ content }: { content: string }) {
@@ -73,6 +114,76 @@ export function ChatMarkdown({ content }: { content: string }) {
   );
 }
 
+/** Slow, seamless strip of all 8 local cuisine photos (illustrative). */
+export function CuisinePhotoStrip({
+  onSelectCuisine,
+}: {
+  onSelectCuisine?: (cuisineLabel: string) => void;
+}) {
+  const renderTile = (item: (typeof CUISINE_PHOTOS)[number], prefix: string, isDup: boolean) => {
+    const content = (
+      <>
+        <img
+          src={item.src}
+          alt={`${item.label} cuisine (illustrative photo)`}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+        <div className="absolute bottom-1.5 left-2 right-2 flex items-center justify-between text-white">
+          <span className="text-[11px] font-semibold drop-shadow-xs truncate">
+            {item.emoji} {item.label}
+          </span>
+        </div>
+      </>
+    );
+
+    if (onSelectCuisine) {
+      return (
+        <button
+          key={`${prefix}-${item.key}`}
+          type="button"
+          onClick={() => onSelectCuisine(item.label)}
+          aria-hidden={isDup ? true : undefined}
+          tabIndex={isDup ? -1 : 0}
+          className={`group relative h-20 w-32 sm:h-24 sm:w-40 shrink-0 rounded-2xl overflow-hidden shadow-sm ring-1 ring-white/60 cursor-pointer ${
+            isDup ? 'twiggy-carousel-dup' : ''
+          }`}
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        key={`${prefix}-${item.key}`}
+        aria-hidden={isDup ? true : undefined}
+        className={`group relative h-20 w-32 sm:h-24 sm:w-40 shrink-0 rounded-2xl overflow-hidden shadow-sm ring-1 ring-white/60 ${
+          isDup ? 'twiggy-carousel-dup' : ''
+        }`}
+      >
+        {content}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="twiggy-carousel-viewport overflow-hidden rounded-2xl">
+        <div className="twiggy-photo-strip-track py-0.5">
+          {CUISINE_PHOTOS.map((item) => renderTile(item, 'a', false))}
+          {CUISINE_PHOTOS.map((item) => renderTile(item, 'b', true))}
+        </div>
+      </div>
+      <p className="text-[10px] text-stone-500 text-right pr-1">
+        Illustrative cuisine photos · hover to pause
+      </p>
+    </div>
+  );
+}
+
 export function DishCarousel({
   dishes,
   loading,
@@ -94,11 +205,11 @@ export function DishCarousel({
         {[0, 1, 2, 3].map((i) => (
           <div
             key={i}
-            className="w-48 shrink-0 rounded-2xl border border-stone-200 bg-white overflow-hidden animate-pulse"
+            className="w-48 shrink-0 rounded-2xl border border-white/70 twiggy-glass overflow-hidden animate-pulse"
           >
-            <div className="h-20 bg-stone-200" />
+            <div className="h-24 bg-orange-100/70" />
             <div className="p-2.5 space-y-1.5">
-              <div className="h-3.5 bg-stone-200 rounded w-4/5" />
+              <div className="h-3.5 bg-stone-200/80 rounded w-4/5" />
               <div className="h-3 bg-stone-100 rounded w-3/5" />
             </div>
           </div>
@@ -120,33 +231,35 @@ export function DishCarousel({
         onClick={() => onSelectDish(dish)}
         aria-hidden={isDup ? true : undefined}
         tabIndex={isDup ? -1 : 0}
-        className={`group text-left w-48 sm:w-52 shrink-0 rounded-2xl border border-stone-200 bg-white hover:border-orange-300 hover:shadow-md transition overflow-hidden cursor-pointer ${
+        className={`group text-left w-48 sm:w-52 shrink-0 rounded-2xl border border-white/80 bg-white/95 hover:border-orange-300 shadow-xs hover:shadow-md transition overflow-hidden cursor-pointer ${
           isDup ? 'twiggy-carousel-dup' : ''
         }`}
       >
-        <div
-          className={`relative h-20 bg-gradient-to-br ${visual.gradient} flex items-center justify-center`}
-        >
-          <span
-            className="text-4xl drop-shadow-sm group-hover:scale-110 transition-transform select-none"
-            role="img"
-            aria-label={dish.cuisine}
-          >
-            {visual.emoji}
-          </span>
-          <span className="absolute top-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-stone-800 backdrop-blur-xs">
+        <div className={`relative h-24 bg-gradient-to-br ${visual.gradient} overflow-hidden`}>
+          <img
+            src={visual.photo}
+            alt={`${dish.cuisine} — illustrative photo for ${dish.name}`}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15" />
+          <span className="absolute top-2 left-2 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-bold text-stone-900 shadow-xs">
             ₹{dish.price}
           </span>
-          <span className="absolute top-2 right-2 inline-flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
+          <span className="absolute top-2 right-2 inline-flex items-center gap-0.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
             <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
             {dish.rating.toFixed(1)}
+          </span>
+          <span className="absolute bottom-1.5 left-2 rounded bg-black/50 px-1.5 py-0.5 text-[9px] font-medium text-white/90 backdrop-blur-xs">
+            Illustrative photo
           </span>
         </div>
 
         <div className="p-2.5 space-y-1">
           <p className="text-xs font-semibold text-stone-900 truncate">{dish.name}</p>
           <p className="text-[11px] text-stone-500 truncate">{dish.restaurant_name}</p>
-          <div className="flex items-center justify-between text-[10px] text-stone-500 pt-0.5">
+          <div className="flex items-center justify-between text-[10px] text-stone-600 pt-0.5">
             <span className="inline-flex items-center gap-1">
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -171,13 +284,13 @@ export function DishCarousel({
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-stone-500 px-0.5">
-        <span className="font-medium text-stone-700">
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-stone-600 px-0.5">
+        <span className="font-semibold text-stone-800">
           Safe picks in {city} · click any dish to fill your prompt
         </span>
         <span>
-          Filtered for <strong className="text-stone-700">{diet}</strong>
+          Filtered for <strong className="text-stone-900">{diet}</strong>
           {allergens.length > 0 ? `, no ${allergens.join(', ')}` : ''}
         </span>
       </div>
@@ -206,12 +319,19 @@ export function OrderPreviewCard({
 }) {
   const visual = cuisineVisual(preview.restaurant.cuisine);
   return (
-    <div className="mt-2.5 rounded-2xl border border-amber-300 bg-gradient-to-br from-amber-50/80 to-white overflow-hidden shadow-xs">
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-amber-200/80 bg-amber-50">
+    <div className="mt-2.5 rounded-2xl border border-amber-300 bg-white/95 overflow-hidden shadow-xs">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-amber-200/80 bg-gradient-to-r from-amber-50 to-orange-50">
         <div className="flex items-center gap-2 min-w-0">
-          <ReceiptText className="h-4 w-4 text-amber-600 shrink-0" />
-          <span className="text-xs font-semibold text-amber-900 truncate">
-            Server Order Preview · {visual.emoji} {preview.restaurant.name}
+          <img
+            src={visual.photo}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="h-7 w-7 rounded-lg object-cover ring-1 ring-amber-200 shrink-0"
+          />
+          <ReceiptText className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+          <span className="text-xs font-semibold text-amber-950 truncate">
+            Server Preview · {preview.restaurant.name}
           </span>
         </div>
         <span className="inline-flex items-center gap-1 rounded-full bg-white border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-800 shrink-0">
@@ -290,12 +410,19 @@ export function PlacedOrderCard({
 }) {
   const visual = cuisineVisual(order.restaurant.cuisine);
   return (
-    <div className="mt-2.5 rounded-2xl border border-emerald-300 bg-gradient-to-br from-emerald-50/80 to-white overflow-hidden shadow-xs">
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-emerald-200/80 bg-emerald-50">
+    <div className="mt-2.5 rounded-2xl border border-emerald-300 bg-white/95 overflow-hidden shadow-xs">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-emerald-200/80 bg-gradient-to-r from-emerald-50 to-teal-50">
         <div className="flex items-center gap-2 min-w-0">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-          <span className="text-xs font-semibold text-emerald-900 truncate">
-            Order Placed · {visual.emoji} {order.restaurant.name}
+          <img
+            src={visual.photo}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="h-7 w-7 rounded-lg object-cover ring-1 ring-emerald-200 shrink-0"
+          />
+          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+          <span className="text-xs font-semibold text-emerald-950 truncate">
+            Order Placed · {order.restaurant.name}
           </span>
         </div>
         <span className="rounded-full bg-emerald-600 text-white px-2 py-0.5 text-[10px] font-semibold shrink-0">
@@ -337,4 +464,3 @@ export function PlacedOrderCard({
     </div>
   );
 }
-

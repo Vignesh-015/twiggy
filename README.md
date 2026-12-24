@@ -300,6 +300,21 @@ Option B — **Manual Web Service**:
 
 ---
 
+## Photo Credits
+
+All cuisine photos live locally under `src/client/public/food/` (compressed under 200 KB each, no external hotlinking) and are shown strictly as **illustrative cuisine images** (sourced from Pexels / Unsplash under free licences — replace `NAME` with the exact photographer credit):
+
+- `biryani.jpg` (`biryani`) — NAME
+- `south-indian.jpg` (`south-indian`) — NAME
+- `north-indian.jpg` (`north-indian`) — NAME
+- `chinese.jpg` (`chinese`) — NAME
+- `street-food.jpg` (`street-food`) — NAME
+- `seafood.jpg` (`seafood`) — NAME
+- `healthy.jpg` (`healthy`) — NAME
+- `dessert.jpg` (`desserts`) — NAME
+
+---
+
 ## AI Usage Log
 
 Built interactively using Antigravity (AI coding assistant) with human review and direction at every phase gate:

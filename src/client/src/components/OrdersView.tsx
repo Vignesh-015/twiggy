@@ -103,7 +103,7 @@ export function OrdersView({ highlightOrderId }: OrdersViewProps) {
       {loading ? (
         <div className="py-12 text-center text-sm text-stone-500">Loading orders...</div>
       ) : orders.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-stone-200 p-10 text-center text-stone-500 space-y-2">
+        <div className="rounded-2xl twiggy-glass-strong border border-white/80 p-10 text-center text-stone-500 space-y-2 shadow-sm">
           <PackageCheck className="h-10 w-10 mx-auto opacity-30" />
           <p className="text-sm font-medium">No orders yet</p>
           <p className="text-xs">Start a chat with Genie to place your first guarded order.</p>
@@ -119,8 +119,8 @@ export function OrdersView({ highlightOrderId }: OrdersViewProps) {
             return (
               <article
                 key={order.id}
-                className={`rounded-2xl bg-white border p-5 shadow-xs space-y-4 ${
-                  isHighlighted ? 'border-orange-400 ring-2 ring-orange-100' : 'border-stone-200'
+                className={`rounded-2xl twiggy-glass-strong border p-5 shadow-sm space-y-4 ${
+                  isHighlighted ? 'border-orange-400 ring-2 ring-orange-200' : 'border-white/80'
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">

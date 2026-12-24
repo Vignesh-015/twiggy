@@ -78,7 +78,7 @@ export function ProfileView({ user, onUserUpdated, onNewMcpToken }: ProfileViewP
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-6">
-      <section className="rounded-2xl bg-white border border-stone-200 p-5 sm:p-6 shadow-xs space-y-4">
+      <section className="rounded-2xl twiggy-glass-strong border border-white/80 p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-orange-500" />
           <h2 className="text-lg font-semibold text-stone-900">Safety Profile & Address</h2>
@@ -201,7 +201,7 @@ export function ProfileView({ user, onUserUpdated, onNewMcpToken }: ProfileViewP
         </form>
       </section>
 
-      <section className="rounded-2xl bg-white border border-stone-200 p-5 sm:p-6 shadow-xs space-y-4">
+      <section className="rounded-2xl twiggy-glass-strong border border-white/80 p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex items-center gap-2">
           <KeyRound className="h-5 w-5 text-orange-500" />
           <h2 className="text-lg font-semibold text-stone-900">MCP Bearer Token</h2>

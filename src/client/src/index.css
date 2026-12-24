@@ -4,6 +4,28 @@
   color-scheme: light;
 }
 
+body {
+  background: radial-gradient(1200px 600px at 10% -10%, rgba(251, 146, 60, 0.28), transparent 60%),
+    radial-gradient(900px 600px at 95% 15%, rgba(253, 186, 116, 0.34), transparent 55%),
+    radial-gradient(1000px 700px at 50% 105%, rgba(254, 215, 170, 0.4), transparent 60%),
+    linear-gradient(145deg, #fff7ed 0%, #fffbeb 42%, #ffedd5 100%);
+  background-attachment: fixed;
+  color: #1c1917;
+}
+
+/* Frosted-glass surface helpers with strong text contrast */
+.twiggy-glass {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.twiggy-glass-strong {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
 /* Safe, compact Markdown typography inside Genie replies */
 .twiggy-md > :first-child {
   margin-top: 0;
@@ -64,13 +86,13 @@
   font-weight: 600;
 }
 
-/* Auto-scrolling dish carousel (pauses on hover/focus, disabled for reduced motion) */
+/* Slow, seamless horizontal photo & dish carousels */
 @keyframes twiggy-marquee {
   0% {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   100% {
-    transform: translateX(-50%);
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
@@ -78,20 +100,62 @@
   display: flex;
   width: max-content;
   gap: 0.75rem;
-  animation: twiggy-marquee 42s linear infinite;
+  will-change: transform;
+  animation: twiggy-marquee 48s linear infinite;
+}
+
+.twiggy-photo-strip-track {
+  display: flex;
+  width: max-content;
+  gap: 0.65rem;
+  will-change: transform;
+  animation: twiggy-marquee 56s linear infinite;
 }
 
 .twiggy-carousel-viewport:hover .twiggy-carousel-track,
-.twiggy-carousel-viewport:focus-within .twiggy-carousel-track {
+.twiggy-carousel-viewport:focus-within .twiggy-carousel-track,
+.twiggy-carousel-viewport:hover .twiggy-photo-strip-track,
+.twiggy-carousel-viewport:focus-within .twiggy-photo-strip-track {
   animation-play-state: paused;
+}
+
+/* Subtle ambient floating motion for background photos/emoji */
+@keyframes twiggy-float-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(10px, -16px, 0) rotate(-2deg);
+  }
+}
+
+@keyframes twiggy-float-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(5deg);
+  }
+  50% {
+    transform: translate3d(-12px, 14px, 0) rotate(9deg);
+  }
+}
+
+.twiggy-float-a {
+  animation: twiggy-float-a 16s ease-in-out infinite;
+}
+
+.twiggy-float-b {
+  animation: twiggy-float-b 20s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .twiggy-carousel-viewport {
     overflow-x: auto;
   }
-  .twiggy-carousel-track {
-    animation: none;
+  .twiggy-carousel-track,
+  .twiggy-photo-strip-track,
+  .twiggy-float-a,
+  .twiggy-float-b {
+    animation: none !important;
+    transform: none !important;
   }
   .twiggy-carousel-dup {
     display: none;

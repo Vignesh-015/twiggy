@@ -10,6 +10,7 @@ import {
   User,
 } from 'lucide-react';
 import { api, getStoredJwt, setStoredJwt } from './api';
+import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { AuthView } from './components/AuthView';
 import { ChatView } from './components/ChatView';
 import { OrdersView } from './components/OrdersView';
@@ -121,7 +122,8 @@ export function App() {
 
   if (booting) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-stone-50 text-sm text-stone-500">
+      <div className="min-h-screen flex items-center justify-center text-sm text-stone-600 relative">
+        <AmbientBackdrop />
         Loading Twiggy Genie...
       </div>
     );
@@ -138,9 +140,10 @@ export function App() {
   ];
 
   return (
-    <div className="h-screen flex flex-col bg-stone-50 overflow-hidden">
+    <div className="h-screen flex flex-col relative overflow-hidden">
+      <AmbientBackdrop />
       {/* Top Navbar */}
-      <header className="shrink-0 bg-white border-b border-stone-200 px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+      <header className="shrink-0 twiggy-glass-strong border-b border-white/70 px-3 sm:px-5 h-14 flex items-center justify-between gap-3 shadow-2xs">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="h-8 w-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0">
             <Sparkles className="h-4 w-4" />
