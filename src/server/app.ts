@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import type { PrismaClient } from '@prisma/client';
 import { ZodError } from 'zod';
 import { checkDatabaseConnection, prisma as defaultPrisma } from './db.js';
+import { createMcpRouter } from './mcp/router.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createCartRouter } from './routes/cart.js';
 import { createEvalRouter } from './routes/eval.js';
@@ -55,6 +56,9 @@ export function createApp(deps: AppDependencies = {}): Express {
     });
   });
 
+  // MCP Streamable HTTP server (per-user bearer auth, stateless per request)
+  app.use('/mcp', createMcpRouter(db, clock));
+
   // REST API routes
   app.use('/api/auth', createAuthRouter(db));
   app.use('/api/eval', createEvalRouter(db));
@@ -71,13 +75,7 @@ export function createApp(deps: AppDependencies = {}): Express {
   const indexHtmlPath = path.join(staticDir, 'index.html');
   if (fs.existsSync(indexHtmlPath)) {
     app.use(express.static(staticDir));
-    app.get('*', (req: Request, res: Response) => {
-      if (req.path.startsWith('/mcp')) {
-        res.status(404).json({
-          error: { code: 'NOT_FOUND', message: 'MCP endpoint not yet configured.' },
-        });
-        return;
-      }
+    app.get('*', (_req: Request, res: Response) => {
       res.sendFile(indexHtmlPath);
     });
   }
