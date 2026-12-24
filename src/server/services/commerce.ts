@@ -163,14 +163,12 @@ export async function searchRestaurants(
   if (input.minRating !== undefined) {
     where.rating = { gte: input.minRating };
   }
-  if (input.query) {
-    const q = input.query.trim();
-    if (q.length > 0) {
-      where.OR = [
-        { name: { contains: q } },
-        { cuisine: { contains: q } },
-      ];
-    }
+  const q = input.query?.trim().toLowerCase() ?? '';
+  const hasQuery = q.length > 0;
+  if (hasQuery && !input.cuisine) {
+    // Load all restaurants in city/rating scope so dish-name queries (e.g. "paneer biryani")
+    // match even when the restaurant's own name/cuisine doesn't contain the dish name.
+    delete where.OR;
   }
 
   const restaurants = await deps.prisma.restaurant.findMany({
@@ -179,30 +177,70 @@ export async function searchRestaurants(
       dishes: {
         select: {
           id: true,
+          name: true,
           veg_type: true,
           jain_friendly: true,
+          spice_level: true,
           allergens: true,
           price: true,
           prep_minutes: true,
+          rating: true,
         },
       },
     },
     orderBy: [{ rating: 'desc' }, { id: 'asc' }],
   });
 
+  const userSafetyProfile = { diet: user.diet, allergens: user.allergens };
+  let totalBlockedDishMatches = 0;
+
   const results = restaurants
     .map((r) => {
-      const matchingDishes = r.dishes.filter((d) => {
+      const restaurantMatchesQuery =
+        hasQuery &&
+        (r.name.toLowerCase().includes(q) || r.cuisine.toLowerCase().includes(q));
+
+      const filteredDishes = r.dishes.filter((d) => {
         if (input.veg && d.veg_type !== 'veg') return false;
         if (input.maxPrice !== undefined && d.price > input.maxPrice) return false;
         return true;
       });
 
-      if ((input.veg || input.maxPrice !== undefined) && matchingDishes.length === 0) {
+      const safeDishes = filteredDishes.filter((d) =>
+        checkDishAllowedForUser(d, userSafetyProfile).ok,
+      );
+
+      const safeDishQueryMatches = hasQuery
+        ? safeDishes
+            .filter((d) => d.name.toLowerCase().includes(q))
+            .sort((a, b) => b.rating - a.rating || a.price - b.price || a.id.localeCompare(b.id))
+        : [];
+
+      const blockedDishQueryMatches = hasQuery
+        ? filteredDishes.filter(
+            (d) =>
+              d.name.toLowerCase().includes(q) &&
+              !checkDishAllowedForUser(d, userSafetyProfile).ok,
+          )
+        : [];
+
+      if (hasQuery && !restaurantMatchesQuery && safeDishQueryMatches.length === 0) {
+        if (blockedDishQueryMatches.length > 0) {
+          totalBlockedDishMatches += blockedDishQueryMatches.length;
+        }
         return null;
       }
 
-      const pool = matchingDishes.length > 0 ? matchingDishes : r.dishes;
+      if (!hasQuery && (input.veg || input.maxPrice !== undefined) && safeDishes.length === 0) {
+        return null;
+      }
+
+      const pool =
+        safeDishQueryMatches.length > 0
+          ? safeDishQueryMatches
+          : safeDishes.length > 0
+            ? safeDishes
+            : r.dishes;
       const minPrep =
         pool.length > 0 ? Math.min(...pool.map((d) => d.prep_minutes)) : 20;
       const minPrice =
@@ -216,10 +254,32 @@ export async function searchRestaurants(
         return null;
       }
 
+      const matchingDishes = (hasQuery ? safeDishQueryMatches : safeDishes.slice(0, 0))
+        .slice(0, 5)
+        .map((d) => ({
+          id: d.id,
+          name: sanitizeCatalogText(d.name, 160),
+          price: d.price,
+          veg_type: d.veg_type,
+          jain_friendly: d.jain_friendly,
+          spice_level: d.spice_level,
+          prep_minutes: d.prep_minutes,
+          rating: d.rating,
+          allergens: parseDishAllergens(d.allergens),
+        }));
+
+      totalBlockedDishMatches += blockedDishQueryMatches.length;
+
       return {
         ...base,
         min_dish_price: minPrice,
-        matching_dish_count: matchingDishes.length,
+        matching_dish_count: hasQuery ? safeDishQueryMatches.length : safeDishes.length,
+        ...(hasQuery
+          ? {
+              matching_dishes: matchingDishes,
+              blocked_matching_dish_count: blockedDishQueryMatches.length,
+            }
+          : {}),
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
@@ -228,6 +288,9 @@ export async function searchRestaurants(
   return {
     city: requestedCity || 'all',
     count: results.length,
+    ...(hasQuery && totalBlockedDishMatches > 0
+      ? { blocked_matching_dish_count: totalBlockedDishMatches }
+      : {}),
     restaurants: results,
   };
 }

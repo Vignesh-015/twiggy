@@ -75,13 +75,36 @@ export function isRateLimitError(err: unknown): boolean {
     return true;
   }
 
-  const text = `${record.message ?? ''} ${record.cause?.message ?? ''} ${record.data?.error?.status ?? ''}`.toLowerCase();
+  const name = (err as { name?: string }).name ?? '';
+  const text = `${name} ${record.message ?? ''} ${record.cause?.message ?? ''} ${record.data?.error?.status ?? ''}`.toLowerCase();
   return (
     text.includes('429') ||
     text.includes('rate limit') ||
     text.includes('resource_exhausted') ||
     text.includes('quota') ||
     text.includes('too many requests')
+  );
+}
+
+/**
+ * Returns true for errors where switching to the fallback provider (Groq) is safe:
+ * rate limits/429/503, timeouts, or aborted streams from the primary provider.
+ */
+export function shouldFallbackToNextProvider(err: unknown): boolean {
+  if (isRateLimitError(err)) {
+    return true;
+  }
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const rec = err as { name?: string; message?: string; cause?: { name?: string; message?: string } };
+  const text = `${rec.name ?? ''} ${rec.message ?? ''} ${rec.cause?.name ?? ''} ${rec.cause?.message ?? ''}`.toLowerCase();
+  return (
+    text.includes('timeout') ||
+    text.includes('aborterror') ||
+    text.includes('aborted') ||
+    text.includes('fetch failed') ||
+    text.includes('stream_aborted')
   );
 }
 

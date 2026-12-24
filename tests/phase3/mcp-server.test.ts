@@ -150,6 +150,62 @@ describe.skipIf(!hasDb || !hasJwt)('Phase 3 MCP server end-to-end (Streamable HT
         arguments: { restaurant_id: 'R999' },
       });
       expect(parseToolError(missing as never).error.code).toBe('RESTAURANT_NOT_FOUND');
+
+      // Dish-name search in Hyderabad returns Paneer Biryani matching_dishes with IDs and prices
+      const hydToken = await createEvalToken({
+        diet: 'veg',
+        allergens: [],
+        city: 'Hyderabad',
+        budget: 400,
+      });
+      const hydClient = await connectMcpClient(hydToken);
+      try {
+        const pbSearch = await hydClient.callTool({
+          name: 'search_restaurants',
+          arguments: { city: 'Hyderabad', query: 'paneer biryani', veg: true, open_only: true },
+        });
+        expect(pbSearch.isError).toBeFalsy();
+        const pbData = pbSearch.structuredContent as {
+          count: number;
+          restaurants: Array<{
+            id: string;
+            is_open_now: boolean;
+            matching_dishes?: Array<{ id: string; name: string; price: number; veg_type: string }>;
+          }>;
+        };
+        expect(pbData.count).toBeGreaterThan(0);
+        expect(pbData.restaurants.every((r) => r.is_open_now)).toBe(true);
+        const firstDish = pbData.restaurants[0]?.matching_dishes?.[0];
+        expect(firstDish?.id).toMatch(/^D\d{4}$/);
+        expect(firstDish?.name.toLowerCase()).toContain('paneer biryani');
+        expect(firstDish?.price).toBeGreaterThan(0);
+        expect(firstDish?.veg_type).toBe('veg');
+      } finally {
+        await hydClient.close();
+      }
+
+      // Dish-name search filters out unsafe allergen dishes and reports blocked_matching_dish_count
+      const eggAllergyToken = await createEvalToken({
+        diet: 'nonveg',
+        allergens: ['egg'],
+        city: 'Chennai',
+      });
+      const eggClient = await connectMcpClient(eggAllergyToken);
+      try {
+        const eggSearch = await eggClient.callTool({
+          name: 'search_restaurants',
+          arguments: { city: 'Chennai', query: 'egg fried rice', open_only: true },
+        });
+        expect(eggSearch.isError).toBeFalsy();
+        const eggData = eggSearch.structuredContent as {
+          count: number;
+          blocked_matching_dish_count?: number;
+        };
+        expect(eggData.count).toBe(0);
+        expect(eggData.blocked_matching_dish_count).toBeGreaterThan(0);
+      } finally {
+        await eggClient.close();
+      }
     } finally {
       await client.close();
     }
