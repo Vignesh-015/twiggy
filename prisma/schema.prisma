@@ -1,0 +1,223 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Diet {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+enum VegType {
+  veg
+  egg
+  nonveg
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+model User {
+  id                String              @id @default(cuid()) @db.VarChar(64)
+  email             String              @unique @db.VarChar(191)
+  passwordHash      String              @db.VarChar(255)
+  name              String              @db.VarChar(120)
+  address           String              @db.VarChar(255)
+  lat               Float
+  lng               Float
+  city              String              @db.VarChar(64)
+  diet              Diet                @default(veg)
+  allergens         Json
+  defaultBudget     Int?
+  mcpTokenHash      String?             @unique @db.VarChar(64)
+  mcpTokenCreatedAt DateTime?
+  isEvalUser        Boolean             @default(false)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  cart          Cart?
+  confirmations OrderConfirmation[]
+  orders        Order[]
+  chatSessions  ChatSession[]
+
+  @@index([city])
+}
+
+model Restaurant {
+  id          String  @id @db.VarChar(32)
+  name        String  @db.VarChar(160)
+  city        String  @db.VarChar(64)
+  cuisine     String  @db.VarChar(64)
+  description String  @db.Text
+  lat         Float
+  lng         Float
+  rating      Float
+  open_hours  String  @db.VarChar(32)
+  is_open     Boolean
+  price_band  Int
+
+  dishes Dish[]
+  carts  Cart[]
+  orders Order[]
+
+  @@index([city, cuisine])
+  @@index([city, is_open])
+  @@index([rating])
+}
+
+model Dish {
+  id            String  @id @db.VarChar(32)
+  restaurant_id String  @db.VarChar(32)
+  name          String  @db.VarChar(160)
+  veg_type      VegType
+  jain_friendly Boolean
+  spice_level   Int
+  allergens     Json?
+  price         Int
+  prep_minutes  Int
+  rating        Float
+
+  restaurant Restaurant  @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([restaurant_id])
+  @@index([veg_type, jain_friendly])
+  @@index([price])
+}
+
+model Cart {
+  id           String   @id @default(cuid()) @db.VarChar(64)
+  userId       String   @unique @db.VarChar(64)
+  restaurantId String?  @db.VarChar(32)
+  updatedAt    DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  items      CartItem[]
+
+  @@index([restaurantId])
+}
+
+model CartItem {
+  id       String @id @default(cuid()) @db.VarChar(64)
+  cartId   String @db.VarChar(64)
+  dishId   String @db.VarChar(32)
+  quantity Int
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dish Dish @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, dishId])
+  @@index([dishId])
+}
+
+model OrderConfirmation {
+  id                       String    @id @default(cuid()) @db.VarChar(64)
+  token                    String    @unique @db.VarChar(64)
+  userId                   String    @db.VarChar(64)
+  restaurantId             String    @db.VarChar(32)
+  cartHash                 String    @db.VarChar(64)
+  total                    Int
+  maxTotal                 Int?
+  budgetExceeded           Boolean   @default(false)
+  requiresHighValueConfirm Boolean   @default(false)
+  expiresAt                DateTime
+  usedAt                   DateTime?
+  cancelledAt              DateTime?
+  createdAt                DateTime  @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order?
+
+  @@index([userId, usedAt, cancelledAt])
+  @@index([expiresAt])
+}
+
+model Order {
+  id              String      @id @default(cuid()) @db.VarChar(64)
+  userId          String      @db.VarChar(64)
+  restaurantId    String      @db.VarChar(32)
+  confirmationId  String      @unique @db.VarChar(64)
+  status          OrderStatus @default(PLACED)
+  subtotal        Int
+  deliveryFee     Int         @default(0)
+  total           Int
+  deliveryAddress String      @db.VarChar(255)
+  deliveryLat     Float
+  deliveryLng     Float
+  etaMinutes      Int
+  placedAt        DateTime    @default(now())
+  statusUpdatedAt DateTime    @default(now())
+  nextStatusAt    DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?     @db.VarChar(255)
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant        @relation(fields: [restaurantId], references: [id])
+  confirmation OrderConfirmation @relation(fields: [confirmationId], references: [id])
+  items        OrderItem[]
+
+  @@index([userId, placedAt])
+  @@index([status, nextStatusAt])
+}
+
+model OrderItem {
+  id        String @id @default(cuid()) @db.VarChar(64)
+  orderId   String @db.VarChar(64)
+  dishId    String @db.VarChar(32)
+  dishName  String @db.VarChar(160)
+  unitPrice Int
+  quantity  Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dish  Dish  @relation(fields: [dishId], references: [id])
+
+  @@index([orderId])
+}
+
+model ChatSession {
+  id                       String   @id @default(cuid()) @db.VarChar(64)
+  userId                   String   @db.VarChar(64)
+  title                    String   @default("New order chat") @db.VarChar(160)
+  pendingConfirmationToken String?  @db.VarChar(64)
+  pendingMaxTotal          Int?
+  awaitingFirstConfirm     Boolean  @default(false)
+  awaitingHighValueConfirm Boolean  @default(false)
+  firstConfirmDone         Boolean  @default(false)
+  highValueConfirmDone     Boolean  @default(false)
+  budgetOverrideDone       Boolean  @default(false)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid()) @db.VarChar(64)
+  sessionId String   @db.VarChar(64)
+  role      String   @db.VarChar(24)
+  content   String   @db.Text
+  toolTrace Json?
+  createdAt DateTime @default(now())
+
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+

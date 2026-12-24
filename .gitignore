@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & temp
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Test & coverage
+coverage/
+.vitest/
+
+# Eval artifacts / local caches
+eval-results.json
+eval-checkpoint.json
+
+# IDE
+.vscode/
+.idea/
+
+# Prisma local artifacts
+prisma/*.db
+prisma/*.db-journal
+
