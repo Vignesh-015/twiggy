@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { ALLERGENS, CANCELLABLE_STATUSES, ORDER_STATUSES, VEG_TYPES } from '../../shared/constants.js';
@@ -29,7 +30,7 @@ const MatchingDishSummarySchema = z.object({
   spice_level: z.number().int(),
   prep_minutes: z.number().int(),
   rating: z.number(),
-  allergens: z.array(z.enum(ALLERGENS)).nullable(),
+  allergens: z.union([z.array(z.enum(ALLERGENS)), z.null()]),
 });
 
 const RestaurantSummarySchema = z.object({
@@ -47,7 +48,7 @@ const RestaurantSummarySchema = z.object({
   price_band: z.number().int(),
   distance_km: z.number(),
   eta_minutes: z.number().int(),
-  min_dish_price: z.number().int().nullable().optional(),
+  min_dish_price: z.union([z.number().int(), z.null()]).optional(),
   matching_dish_count: z.number().int().optional(),
   matching_dishes: z.array(MatchingDishSummarySchema).optional(),
   blocked_matching_dish_count: z.number().int().optional(),
@@ -60,12 +61,12 @@ const DishSummarySchema = z.object({
   veg_type: z.enum(VEG_TYPES),
   jain_friendly: z.boolean(),
   spice_level: z.number().int(),
-  allergens: z.array(z.enum(ALLERGENS)).nullable(),
+  allergens: z.union([z.array(z.enum(ALLERGENS)), z.null()]),
   price: z.number().int(),
   prep_minutes: z.number().int(),
   rating: z.number(),
   safe_for_user: z.boolean(),
-  blocked_reason: z.string().nullable(),
+  blocked_reason: z.union([z.string(), z.null()]),
 });
 
 const CartItemOutputSchema = z.object({
@@ -77,20 +78,20 @@ const CartItemOutputSchema = z.object({
   veg_type: z.enum(VEG_TYPES),
   jain_friendly: z.boolean(),
   spice_level: z.number().int(),
-  allergens: z.array(z.enum(ALLERGENS)).nullable(),
+  allergens: z.union([z.array(z.enum(ALLERGENS)), z.null()]),
   prep_minutes: z.number().int(),
   safe_for_user: z.boolean(),
 });
 
 const CartOutputSchema = {
-  restaurant: RestaurantSummarySchema.nullable(),
+  restaurant: z.union([RestaurantSummarySchema, z.null()]),
   items: z.array(CartItemOutputSchema),
   item_count: z.number().int(),
   subtotal: z.number().int(),
   delivery_fee: z.number().int(),
   total: z.number().int(),
-  eta_minutes: z.number().int().nullable(),
-  profile_budget: z.number().int().nullable(),
+  eta_minutes: z.union([z.number().int(), z.null()]),
+  profile_budget: z.union([z.number().int(), z.null()]),
   budget_exceeded: z.boolean(),
   requires_high_value_confirm: z.boolean(),
   has_safety_issues: z.boolean(),
@@ -131,9 +132,9 @@ const OrderOutputSchema = {
   eta_minutes: z.number().int(),
   placed_at: z.string(),
   status_updated_at: z.string(),
-  next_status_at: z.string().nullable(),
-  cancelled_at: z.string().nullable(),
-  cancel_reason: z.string().nullable(),
+  next_status_at: z.union([z.string(), z.null()]),
+  cancelled_at: z.union([z.string(), z.null()]),
+  cancel_reason: z.union([z.string(), z.null()]),
 };
 
 function okResult<T extends Record<string, unknown>>(
@@ -179,6 +180,96 @@ function errorResult(err: unknown) {
       },
     ],
   };
+}
+
+/**
+ * Recursively rewrites JSON Schema `type: ["T", "null"]` (or multi-type arrays)
+ * into `{ anyOf: [{ type: "T", ... }, { type: "null" }] }` so strict schema
+ * validators (including Gemini / OpenAI / Ajv) accept every tool schema cleanly.
+ */
+export function rewriteNullableTypeArraysToAnyOf(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(rewriteNullableTypeArraysToAnyOf);
+  }
+  if (!node || typeof node !== 'object') {
+    return node;
+  }
+
+  const record = node as Record<string, unknown>;
+  const processed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'type') continue;
+    processed[key] = rewriteNullableTypeArraysToAnyOf(value);
+  }
+
+  if (Array.isArray(record.type)) {
+    const types = record.type.filter((t): t is string => typeof t === 'string');
+    const description = processed.description;
+    delete processed.description;
+
+    const nonNull = types.filter((t) => t !== 'null');
+    const hasNull = types.includes('null');
+
+    // Keep type-specific keywords (e.g. enum, items, minLength) on the non-null branch(es)
+    const branches: Record<string, unknown>[] = [];
+    if (nonNull.length === 1) {
+      branches.push({ ...processed, type: nonNull[0] });
+    } else {
+      for (const t of nonNull) {
+        branches.push({ type: t });
+      }
+    }
+    if (hasNull) {
+      branches.push({ type: 'null' });
+    }
+
+    return {
+      ...(description !== undefined ? { description } : {}),
+      anyOf: branches,
+    };
+  }
+
+  if (record.type !== undefined) {
+    processed.type = record.type;
+  }
+
+  return processed;
+}
+
+function installAnyOfSchemaNormalizer(server: McpServer): void {
+  const lowLevel = server.server as unknown as {
+    _requestHandlers?: Map<
+      string,
+      (request: unknown, extra: unknown) => Promise<{ tools?: Array<Record<string, unknown>> }>
+    >;
+    removeRequestHandler: (method: string) => void;
+    setRequestHandler: (
+      schema: typeof ListToolsRequestSchema,
+      handler: (request: unknown, extra: unknown) => Promise<unknown>,
+    ) => void;
+  };
+  const original = lowLevel._requestHandlers?.get('tools/list');
+  if (!original) return;
+
+  lowLevel.removeRequestHandler('tools/list');
+  lowLevel.setRequestHandler(ListToolsRequestSchema, async (request, extra) => {
+    const result = await original(request, extra);
+    if (!result || !Array.isArray(result.tools)) {
+      return result;
+    }
+    return {
+      ...result,
+      tools: result.tools.map((t) => ({
+        ...t,
+        ...(t.inputSchema
+          ? { inputSchema: rewriteNullableTypeArraysToAnyOf(t.inputSchema) }
+          : {}),
+        ...(t.outputSchema
+          ? { outputSchema: rewriteNullableTypeArraysToAnyOf(t.outputSchema) }
+          : {}),
+      })),
+    };
+  });
 }
 
 export interface CreateMcpServerOptions {
@@ -377,7 +468,7 @@ export function createTwiggyMcpServer({
         delivery_fee: z.number().int(),
         total: z.number().int(),
         delivery_address: z.string(),
-        max_total: z.number().int().nullable(),
+        max_total: z.union([z.number().int(), z.null()]),
         budget_exceeded: z.boolean(),
         requires_high_value_confirm: z.boolean(),
         high_value_threshold: z.number().int(),
@@ -469,6 +560,7 @@ export function createTwiggyMcpServer({
     },
   );
 
+  installAnyOfSchemaNormalizer(server);
   return server;
 }
 

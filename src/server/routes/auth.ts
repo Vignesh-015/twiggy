@@ -2,6 +2,10 @@ import bcrypt from 'bcryptjs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import {
+  getSupportedCitiesMessage,
+  normalizeCityInput,
+} from '../../shared/catalog-match.js';
 import { ALLERGENS, CITY_COORDS, DIETS } from '../../shared/constants.js';
 import { createRequireAuth, signUserJwt, toPublicUser } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
@@ -42,10 +46,17 @@ function resolveCoords(city: string, lat?: number, lng?: number) {
   if (lat !== undefined && lng !== undefined) {
     return { lat, lng };
   }
-  const match = Object.entries(CITY_COORDS).find(
-    ([k]) => k.toLowerCase() === city.trim().toLowerCase(),
-  );
-  return match ? match[1] : CITY_COORDS.Bengaluru;
+  return CITY_COORDS[city] ?? CITY_COORDS.Bengaluru;
+}
+
+function requireCanonicalCity(raw: string): string {
+  const canonical = normalizeCityInput(raw);
+  if (!canonical) {
+    throw new AppError(400, 'UNKNOWN_CITY', `${getSupportedCitiesMessage()} Received "${raw.trim()}".`, {
+      city: raw,
+    });
+  }
+  return canonical;
 }
 
 export function createAuthRouter(prisma: PrismaClient): Router {
@@ -60,9 +71,10 @@ export function createAuthRouter(prisma: PrismaClient): Router {
         throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
       }
 
+      const canonicalCity = requireCanonicalCity(input.city);
       const passwordHash = await bcrypt.hash(input.password, 10);
       const mcpToken = generateMcpToken();
-      const coords = resolveCoords(input.city, input.lat, input.lng);
+      const coords = resolveCoords(canonicalCity, input.lat, input.lng);
 
       const user = await prisma.user.create({
         data: {
@@ -70,7 +82,7 @@ export function createAuthRouter(prisma: PrismaClient): Router {
           passwordHash,
           name: input.name,
           address: input.address,
-          city: input.city,
+          city: canonicalCity,
           lat: coords.lat,
           lng: coords.lng,
           diet: input.diet,
@@ -135,18 +147,19 @@ export function createAuthRouter(prisma: PrismaClient): Router {
       const data: Record<string, unknown> = {};
       if (input.name !== undefined) data.name = input.name;
       if (input.address !== undefined) data.address = input.address;
-      if (input.city !== undefined) data.city = input.city;
       if (input.lat !== undefined) data.lat = input.lat;
       if (input.lng !== undefined) data.lng = input.lng;
       if (input.diet !== undefined) data.diet = input.diet;
       if (input.allergens !== undefined) data.allergens = [...new Set(input.allergens)];
       if (input.defaultBudget !== undefined) data.defaultBudget = input.defaultBudget;
-
-      // Update city coordinates automatically if city changed without explicit coords
-      if (input.city !== undefined && input.lat === undefined && input.lng === undefined) {
-        const coords = resolveCoords(input.city);
-        data.lat = coords.lat;
-        data.lng = coords.lng;
+      if (input.city !== undefined) {
+        const canonicalCity = requireCanonicalCity(input.city);
+        data.city = canonicalCity;
+        if (input.lat === undefined && input.lng === undefined) {
+          const coords = resolveCoords(canonicalCity);
+          data.lat = coords.lat;
+          data.lng = coords.lng;
+        }
       }
 
       const user = await prisma.user.update({

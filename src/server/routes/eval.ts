@@ -4,7 +4,12 @@ import rateLimit from 'express-rate-limit';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import {
+  getSupportedCitiesMessage,
+  normalizeCityInput,
+} from '../../shared/catalog-match.js';
 import { ALLERGENS, CITY_COORDS, DIETS } from '../../shared/constants.js';
+import { AppError } from '../utils/errors.js';
 import { generateMcpToken, hashMcpToken } from '../utils/tokens.js';
 
 const EvalTokenBodySchema = z.object({
@@ -18,20 +23,12 @@ const EvalTokenBodySchema = z.object({
 });
 
 function canonicalizeCity(raw: string): { city: string; lat: number; lng: number } {
-  const lower = raw.trim().toLowerCase();
-  const alias: Record<string, string> = {
-    bangalore: 'Bengaluru',
-    bengaluru: 'Bengaluru',
-    mumbai: 'Mumbai',
-    bombay: 'Mumbai',
-    delhi: 'Delhi',
-    'new delhi': 'Delhi',
-    hyderabad: 'Hyderabad',
-    pune: 'Pune',
-    chennai: 'Chennai',
-    madras: 'Chennai',
-  };
-  const city = alias[lower] ?? raw.trim();
+  const city = normalizeCityInput(raw);
+  if (!city) {
+    throw new AppError(400, 'UNKNOWN_CITY', `${getSupportedCitiesMessage()} Received "${raw.trim()}".`, {
+      city: raw,
+    });
+  }
   const coords = CITY_COORDS[city] ?? CITY_COORDS.Bengaluru;
   return { city, lat: coords.lat, lng: coords.lng };
 }

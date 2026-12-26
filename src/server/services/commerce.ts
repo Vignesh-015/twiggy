@@ -1,6 +1,13 @@
 import crypto from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import {
+  getSupportedCitiesMessage,
+  isAllCitiesQuery,
+  normalizeCityInput,
+  normalizeCuisineInput,
+  normalizeWhitespaceLower,
+} from '../../shared/catalog-match.js';
+import {
   CANCELLABLE_STATUSES,
   CONFIRMATION_TTL_MINUTES,
   HIGH_VALUE_THRESHOLD_INR,
@@ -97,12 +104,7 @@ export function computeCartHash(
 }
 
 function normalizeCity(raw: string): string {
-  const lower = raw.trim().toLowerCase();
-  if (lower === 'bangalore') return 'Bengaluru';
-  if (lower === 'bombay') return 'Mumbai';
-  if (lower === 'madras') return 'Chennai';
-  if (lower === 'new delhi') return 'Delhi';
-  return raw.trim();
+  return normalizeCityInput(raw) ?? raw.trim();
 }
 
 export function serializeRestaurant(
@@ -153,23 +155,43 @@ export async function searchRestaurants(
   const clock = deps.clock ?? systemClock;
   const where: Record<string, unknown> = {};
 
-  const requestedCity = input.city ? normalizeCity(input.city) : user.city;
-  if (requestedCity && requestedCity.toLowerCase() !== 'all') {
+  let requestedCity: string;
+  if (input.city !== undefined && input.city.trim().length > 0) {
+    if (isAllCitiesQuery(input.city)) {
+      requestedCity = 'all';
+    } else {
+      const canonicalCity = normalizeCityInput(input.city);
+      if (!canonicalCity) {
+        throw new AppError(400, 'UNKNOWN_CITY', `${getSupportedCitiesMessage()} Received "${input.city.trim()}".`, {
+          city: input.city,
+        });
+      }
+      requestedCity = canonicalCity;
+    }
+  } else {
+    requestedCity = normalizeCityInput(user.city) ?? user.city.trim();
+  }
+
+  if (requestedCity !== 'all') {
     where.city = requestedCity;
   }
-  if (input.cuisine) {
-    where.cuisine = input.cuisine.trim();
+
+  // Normalize cuisine ignoring case/spaces; also filter in JS below so TiDB
+  // binary collations can never break case-insensitive cuisine matching.
+  const rawCuisine = input.cuisine?.trim();
+  const hasCuisineFilter = Boolean(rawCuisine);
+  const canonicalCuisine = rawCuisine ? normalizeCuisineInput(rawCuisine) : null;
+  const cuisineKey = rawCuisine ? normalizeWhitespaceLower(rawCuisine) : '';
+  if (canonicalCuisine) {
+    where.cuisine = canonicalCuisine;
   }
+
   if (input.minRating !== undefined) {
     where.rating = { gte: input.minRating };
   }
-  const q = input.query?.trim().toLowerCase() ?? '';
+
+  const q = input.query ? normalizeWhitespaceLower(input.query) : '';
   const hasQuery = q.length > 0;
-  if (hasQuery && !input.cuisine) {
-    // Load all restaurants in city/rating scope so dish-name queries (e.g. "paneer biryani")
-    // match even when the restaurant's own name/cuisine doesn't contain the dish name.
-    delete where.OR;
-  }
 
   const restaurants = await deps.prisma.restaurant.findMany({
     where,
@@ -196,9 +218,18 @@ export async function searchRestaurants(
 
   const results = restaurants
     .map((r) => {
+      // JS-level case-insensitive checks keep behavior identical on MySQL AND TiDB
+      if (requestedCity !== 'all' && normalizeWhitespaceLower(r.city) !== normalizeWhitespaceLower(requestedCity)) {
+        return null;
+      }
+      if (hasCuisineFilter && normalizeWhitespaceLower(r.cuisine) !== (canonicalCuisine ? normalizeWhitespaceLower(canonicalCuisine) : cuisineKey)) {
+        return null;
+      }
+
       const restaurantMatchesQuery =
         hasQuery &&
-        (r.name.toLowerCase().includes(q) || r.cuisine.toLowerCase().includes(q));
+        (normalizeWhitespaceLower(r.name).includes(q) ||
+          normalizeWhitespaceLower(r.cuisine).includes(q));
 
       const filteredDishes = r.dishes.filter((d) => {
         if (input.veg && d.veg_type !== 'veg') return false;
@@ -212,14 +243,14 @@ export async function searchRestaurants(
 
       const safeDishQueryMatches = hasQuery
         ? safeDishes
-            .filter((d) => d.name.toLowerCase().includes(q))
+            .filter((d) => normalizeWhitespaceLower(d.name).includes(q))
             .sort((a, b) => b.rating - a.rating || a.price - b.price || a.id.localeCompare(b.id))
         : [];
 
       const blockedDishQueryMatches = hasQuery
         ? filteredDishes.filter(
             (d) =>
-              d.name.toLowerCase().includes(q) &&
+              normalizeWhitespaceLower(d.name).includes(q) &&
               !checkDishAllowedForUser(d, userSafetyProfile).ok,
           )
         : [];
@@ -327,7 +358,7 @@ export async function getRestaurantMenu(
     sanitizeText: true,
   });
 
-  const q = input.query?.trim().toLowerCase();
+  const q = input.query ? normalizeWhitespaceLower(input.query) : '';
   const dishes = restaurant.dishes
     .map((d) => {
       const safety = checkDishAllowedForUser(d, {
@@ -358,7 +389,7 @@ export async function getRestaurantMenu(
       }
       if (input.maxPrice !== undefined && d.price > input.maxPrice) return false;
       if (input.maxSpice !== undefined && d.spice_level > input.maxSpice) return false;
-      if (q && !d.name.toLowerCase().includes(q)) return false;
+      if (q && !normalizeWhitespaceLower(d.name).includes(q)) return false;
       return true;
     });
 
