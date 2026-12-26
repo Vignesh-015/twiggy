@@ -196,15 +196,15 @@ All 8 tools use typed Zod input & output schemas, per-user bearer auth, and clea
 - [x] Persisted order status simulator (survives restarts) + cancellation rule (`PLACED`, `ACCEPTED` only)
 - [x] Stateless Streamable HTTP MCP server at `/mcp` with exact 8 typed tools
 - [x] Atomic confirmation flow (user check, SHA-256 cart hash, 10-min expiry, single use, cart-edit invalidation, concurrent-race safe)
-- [x] Fail-closed server guardrails (diet + allergens including `veg`/`jain` rejecting `"egg"` allergen regardless of `veg_type`, `jain_friendly = true` for Jain, `NULL`/invalid allergens blocked across `add_to_cart`, `preview_order`, and `place_order`)
-- [x] `> ₹2,000` second explicit confirmation + budget override tracking (`max_total`)
+- [x] Fail-closed server guardrails (diet + allergens including `veg`/`jain` rejecting `"egg"` allergen regardless of `veg_type`, `jain_friendly = true` for Jain, `NULL`/invalid allergens blocked across `add_to_cart`, `preview_order`, and `place_order`, **plus chat-stated diet/allergen restrictions extracted deterministically, persisted on `ChatSession`, tightening-only, and enforced server-side across all tools including existing cart items**)
+- [x] `> ₹2,000` second explicit confirmation + budget override tracking (`max_total`), with `highValueConfirmed` / `budgetOverrideConfirmed` rejected on web JWT `POST /api/orders` (`403 OVERRIDE_NOT_ALLOWED_ON_JWT`) while remaining enabled for external MCP tokens (`tg_mcp_*`)
 - [x] Prompt-injection sanitizer + `<untrusted_data>` framing + unknown restaurant non-substitution
 - [x] Genie agent (AI SDK v6, Gemini `gemini-3.1-flash-lite` + Groq fallback, real `thoughtSignature` preservation & cross-provider replay)
 - [x] Code-enforced confirmation lock (`place_order` omitted from model tools until verified next user turn; twice for `> ₹2,000`)
 - [x] React + Vite + Tailwind mobile-friendly UI (streaming chat, tool-call trace, live cart panel, SSE order status tracker, profile & token screen)
 - [x] Resumable end-to-end eval harness (`npm run eval`)
 - [x] Render + TiDB Cloud Starter deployment blueprint (`render.yaml`) & documentation (`README.md`, `ARCHITECTURE.md`)
-- [x] Automated test suite (`13` test files, `47` tests passing)
+- [x] Automated test suite (`16` test files, `58` tests passing)
 
 ---
 
@@ -302,16 +302,9 @@ Option B — **Manual Web Service**:
 
 ## Photo Credits
 
-All cuisine photos live locally under `src/client/public/food/` (compressed under 200 KB each, no external hotlinking) and are shown strictly as **illustrative cuisine images** (sourced from Pexels / Unsplash under free licences — replace `NAME` with the exact photographer credit):
+Cuisine photos are stored locally in `src/client/public/food/`, compressed under 200 KB each, and shown as illustrative images only. They were downloaded from Pexels / Unsplash under their free licences.
 
-- `biryani.jpg` (`biryani`) — NAME
-- `south-indian.jpg` (`south-indian`) — NAME
-- `north-indian.jpg` (`north-indian`) — NAME
-- `chinese.jpg` (`chinese`) — NAME
-- `street-food.jpg` (`street-food`) — NAME
-- `seafood.jpg` (`seafood`) — NAME
-- `healthy.jpg` (`healthy`) — NAME
-- `dessert.jpg` (`desserts`) — NAME
+
 
 ---
 

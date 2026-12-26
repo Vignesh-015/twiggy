@@ -12,10 +12,17 @@ import {
   type SessionConfirmState,
 } from './confirmation.js';
 import {
-  estimateCostUsd,
-  getModelCandidates,
-  shouldFallbackToNextProvider,
-} from './providers.js';
+  INTERNAL_CONSTRAINT_GRANT_HEADER,
+  registerSessionConstraintGrant,
+  revokeSessionConstraintGrant,
+} from './constraint-registry.js';
+import {
+  applySessionConstraints,
+  extractChatConstraints,
+  mergeAllergens,
+  tightenDiet,
+} from './constraints.js';
+import { estimateCostUsd, getModelCandidates, shouldFallbackToNextProvider } from './providers.js';
 import { prepareMessagesForProvider, serializeResponseMessages } from './replay.js';
 import { buildGenieSystemPrompt } from './system-prompt.js';
 
@@ -140,11 +147,18 @@ function parseMcpToolResponse(rawResult: {
   };
 }
 
-async function connectMcp(mcpUrl: string, bearerToken: string): Promise<Client> {
+async function connectMcp(
+  mcpUrl: string,
+  bearerToken: string,
+  internalConstraintGrant?: string,
+): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
     requestInit: {
       headers: {
         Authorization: `Bearer ${bearerToken}`,
+        ...(internalConstraintGrant
+          ? { [INTERNAL_CONSTRAINT_GRANT_HEADER]: internalConstraintGrant }
+          : {}),
       },
     },
   });
@@ -174,6 +188,40 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
     highValueConfirmDone: session.highValueConfirmDone,
     budgetOverrideDone: session.budgetOverrideDone,
   };
+
+  // 1b. Extract chat-stated diet & allergen restrictions deterministically in server code.
+  // They can ONLY tighten the user's DB profile (never loosen it) and persist on ChatSession.
+  const extracted = extractChatConstraints(input.userMessage);
+  const prevSessionDiet = session.sessionDietOverride ?? null;
+  const prevSessionAllergens = mergeAllergens([], session.sessionAllergens);
+  const nextSessionDiet = extracted.diet
+    ? prevSessionDiet
+      ? tightenDiet(prevSessionDiet, extracted.diet)
+      : extracted.diet
+    : prevSessionDiet;
+  const nextSessionAllergens = mergeAllergens(prevSessionAllergens, extracted.allergens);
+  const constraintsTightened =
+    nextSessionDiet !== prevSessionDiet ||
+    nextSessionAllergens.length !== prevSessionAllergens.length;
+
+  const effectiveUser = applySessionConstraints(input.user, {
+    diet: nextSessionDiet,
+    allergens: nextSessionAllergens,
+  });
+  const sessionRestrictionsActive =
+    effectiveUser.diet !== input.user.diet ||
+    (mergeAllergens([], effectiveUser.allergens).length >
+      mergeAllergens([], input.user.allergens).length);
+
+  if (constraintsTightened) {
+    await input.prisma.chatSession.update({
+      where: { id: session.id },
+      data: {
+        sessionDietOverride: nextSessionDiet,
+        sessionAllergens: nextSessionAllergens,
+      },
+    });
+  }
 
   // Validate any pending confirmation in DB (could have expired, been cancelled, or used)
   let pendingMeta: {
@@ -206,6 +254,32 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
     }
   }
 
+  // If newly tightened chat restrictions invalidate an existing cart/preview, cancel it right away!
+  if (constraintsTightened && pendingMeta) {
+    const liveCart = await getCartView(
+      { prisma: input.prisma, clock: input.clock },
+      effectiveUser,
+    );
+    if (liveCart.has_safety_issues) {
+      await input.prisma.orderConfirmation.updateMany({
+        where: {
+          token: pendingMeta.token,
+          userId: input.user.id,
+          usedAt: null,
+          cancelledAt: null,
+        },
+        data: { cancelledAt: (input.clock ?? (() => new Date()))() },
+      });
+      pendingMeta = null;
+      storedState.pendingConfirmationToken = null;
+      storedState.awaitingFirstConfirm = false;
+      storedState.awaitingHighValueConfirm = false;
+      storedState.firstConfirmDone = false;
+      storedState.highValueConfirmDone = false;
+      storedState.budgetOverrideDone = false;
+    }
+  }
+
   // 2. Advance confirmation state based strictly on the user's NEW message
   const transition = advanceConfirmStateForUserTurn(
     storedState,
@@ -219,7 +293,10 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
   );
 
   let confirmState: SessionConfirmState = transition.nextState;
-  const placeOrderUnlockedInitially = transition.placeOrderUnlocked && pendingMeta !== null;
+  const placeOrderUnlockedInitially =
+    transition.placeOrderUnlocked &&
+    pendingMeta !== null &&
+    !extracted.unclearRestriction;
 
   if (transition.shouldCancelDbConfirmation && storedState.pendingConfirmationToken) {
     await input.prisma.orderConfirmation.updateMany({
@@ -265,7 +342,17 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
   emitConfirmState(placeOrderUnlockedInitially);
 
   // 3. Connect to the real MCP server over Streamable HTTP with the user's bearer token
-  const mcpClient = await connectMcp(input.mcpUrl, input.bearerToken);
+  // AND a trusted server-only one-turn grant carrying the tightened session restrictions.
+  const constraintGrantToken =
+    nextSessionDiet || nextSessionAllergens.length > 0
+      ? registerSessionConstraintGrant({
+          userId: input.user.id,
+          sessionId: session.id,
+          diet: nextSessionDiet,
+          allergens: nextSessionAllergens,
+        })
+      : undefined;
+  const mcpClient = await connectMcp(input.mcpUrl, input.bearerToken, constraintGrantToken);
   const toolTrace: ToolTraceEntry[] = [];
   let previewCard: Record<string, unknown> | null = null;
   let orderPlaced: Record<string, unknown> | null = null;
@@ -361,7 +448,10 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
         data: { ...EMPTY_CONFIRM_STATE },
       });
       // Emit cleared cart BEFORE order_placed so UI never gets stuck showing stale items
-      const freshCart = await getCartView({ prisma: input.prisma, clock: input.clock }, input.user);
+      const freshCart = await getCartView(
+        { prisma: input.prisma, clock: input.clock },
+        effectiveUser,
+      );
       emit({ type: 'cart_updated', data: { cart: freshCart } });
       emit({ type: 'order_placed', data: { order: orderPlaced } });
       emitConfirmState(false);
@@ -411,30 +501,10 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
       }),
       execute: async (args) => invokeMcp('get_menu', args),
     }),
-    add_to_cart: tool({
-      description:
-        'Add a dish to cart, change quantity (mode="set"), remove it (remove=true or quantity=0), or switch restaurants (replace_cart=true). Always enforces diet, allergen, and IST open-hours checks.',
-      inputSchema: z.object({
-        dish_id: z.string(),
-        quantity: z.number().int().min(0).max(50).default(1),
-        mode: z.enum(['add', 'set']).optional(),
-        remove: z.boolean().optional(),
-        replace_cart: z.boolean().optional(),
-      }),
-      execute: async (args) => invokeMcp('add_to_cart', args),
-    }),
     view_cart: tool({
       description: 'View the current user cart with server-computed totals and warnings.',
       inputSchema: z.object({}),
       execute: async () => invokeMcp('view_cart', {}),
-    }),
-    preview_order: tool({
-      description:
-        'Create a 10-minute order preview confirmation token. Pass max_total when the user specifies a budget in their request (overrides profile default).',
-      inputSchema: z.object({
-        max_total: z.number().int().positive().optional(),
-      }),
-      execute: async (args) => invokeMcp('preview_order', args),
     }),
     track_order: tool({
       description: "Track the status of one of the authenticated user's orders.",
@@ -453,7 +523,31 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
     }),
   };
 
-  if (placeOrderUnlockedInitially && pendingMeta) {
+  // If a restriction stated in chat is unclear/hedged, pause cart mutations until clarified.
+  if (!extracted.unclearRestriction) {
+    tools.add_to_cart = tool({
+      description:
+        'Add a dish to cart, change quantity (mode="set"), remove it (remove=true or quantity=0), or switch restaurants (replace_cart=true). Always enforces diet, allergen, and IST open-hours checks.',
+      inputSchema: z.object({
+        dish_id: z.string(),
+        quantity: z.number().int().min(0).max(50).default(1),
+        mode: z.enum(['add', 'set']).optional(),
+        remove: z.boolean().optional(),
+        replace_cart: z.boolean().optional(),
+      }),
+      execute: async (args) => invokeMcp('add_to_cart', args),
+    });
+    tools.preview_order = tool({
+      description:
+        'Create a 10-minute order preview confirmation token. Pass max_total when the user specifies a budget in their request (overrides profile default).',
+      inputSchema: z.object({
+        max_total: z.number().int().positive().optional(),
+      }),
+      execute: async (args) => invokeMcp('preview_order', args),
+    });
+  }
+
+  if (placeOrderUnlockedInitially && pendingMeta && !extracted.unclearRestriction) {
     const lockedMeta = pendingMeta;
     const verifiedHighValue =
       lockedMeta.requiresHighValueConfirm && confirmState.highValueConfirmDone;
@@ -474,13 +568,15 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
   }
 
   const systemPrompt = buildGenieSystemPrompt({
-    user: input.user,
+    user: effectiveUser,
     placeOrderUnlocked: placeOrderUnlockedInitially,
     awaitingFirstConfirm: confirmState.awaitingFirstConfirm,
     awaitingHighValueConfirm: confirmState.awaitingHighValueConfirm,
     highValueTotal: pendingMeta?.total ?? null,
     budgetExceeded: pendingMeta?.budgetExceeded ?? false,
     pendingMaxTotal: pendingMeta?.maxTotal ?? null,
+    sessionRestrictionsActive,
+    unclearRestrictionReason: extracted.unclearRestriction ? extracted.unclearReason : null,
   });
 
   const baseMessages: ModelMessage[] = [
@@ -574,6 +670,9 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
       emit({ type: 'text_delta', data: { delta: fallbackText } });
     }
   } finally {
+    if (constraintGrantToken) {
+      revokeSessionConstraintGrant(constraintGrantToken);
+    }
     await mcpClient.close().catch(() => undefined);
   }
 

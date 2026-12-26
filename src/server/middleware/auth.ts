@@ -15,6 +15,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUserContext;
+      authType?: 'jwt' | 'mcp';
     }
   }
 }
@@ -110,6 +111,7 @@ export function createRequireAuth(prisma: PrismaClient) {
           return;
         }
         req.user = mcpUser;
+        req.authType = 'mcp';
         next();
         return;
       }
@@ -143,6 +145,7 @@ export function createRequireAuth(prisma: PrismaClient) {
       }
 
       req.user = user;
+      req.authType = 'jwt';
       next();
     } catch {
       next(new AppError(401, 'UNAUTHORIZED', 'Invalid or expired token.'));

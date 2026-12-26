@@ -2,6 +2,11 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { Router, type Request, type Response } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import type { Clock } from '../../shared/time.js';
+import {
+  INTERNAL_CONSTRAINT_GRANT_HEADER,
+  resolveSessionConstraintGrant,
+} from '../agent/constraint-registry.js';
+import { applySessionConstraints } from '../agent/constraints.js';
 import { createRequireAuth } from '../middleware/auth.js';
 import { createTwiggyMcpServer } from './server.js';
 
@@ -22,7 +27,14 @@ export function createMcpRouter(prisma: PrismaClient, clock?: Clock): Router {
       return;
     }
 
-    const server = createTwiggyMcpServer({ prisma, user, clock });
+    // Trusted server-only session constraint grant (registered in-memory solely by Genie Agent).
+    // External MCP clients cannot guess/forge the 256-bit nonce, and grants can ONLY tighten.
+    const rawGrant = req.headers[INTERNAL_CONSTRAINT_GRANT_HEADER];
+    const grantToken = typeof rawGrant === 'string' ? rawGrant : undefined;
+    const grant = resolveSessionConstraintGrant(grantToken, user.id);
+    const effectiveUser = applySessionConstraints(user, grant);
+
+    const server = createTwiggyMcpServer({ prisma, user: effectiveUser, clock });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });

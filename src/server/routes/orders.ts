@@ -10,6 +10,7 @@ import {
   previewOrder,
   trackOrder,
 } from '../services/commerce.js';
+import { AppError } from '../utils/errors.js';
 
 const PreviewOrderSchema = z.object({
   max_total: z.number().int().positive().max(1_000_000).optional(),
@@ -43,6 +44,18 @@ export function createOrdersRouter(prisma: PrismaClient, clock?: Clock): Router 
   router.post('/', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const input = PlaceOrderSchema.parse(req.body);
+      // Web JWT sessions must NOT self-assert highValueConfirmed or budgetOverrideConfirmed.
+      // Only external MCP bearer tokens (tg_mcp_*) may supply those optional flags.
+      if (
+        req.authType === 'jwt' &&
+        (input.highValueConfirmed !== undefined || input.budgetOverrideConfirmed !== undefined)
+      ) {
+        throw new AppError(
+          403,
+          'OVERRIDE_NOT_ALLOWED_ON_JWT',
+          'highValueConfirmed and budgetOverrideConfirmed are not allowed with a web JWT. Confirm orders through Genie chat or use an MCP bearer token.',
+        );
+      }
       const order = await placeOrder(deps, req.user!, input);
       res.status(201).json(order);
     } catch (err) {
