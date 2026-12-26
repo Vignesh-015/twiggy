@@ -1,5 +1,9 @@
 # Twiggy Genie
 
+**Live app:** https://twiggy-genie-uqpu.onrender.com
+**MCP endpoint:** https://twiggy-genie-uqpu.onrender.com/mcp
+**Test login:** reviewer@example.com / YOUR_DEMO_PASSWORD
+
 Twiggy Genie is a guarded, AI-powered food-ordering web app and MCP server built as a **single deployable Node.js + TypeScript + Express service** serving:
 
 - REST API (`/api/*`)
@@ -180,8 +184,8 @@ All 8 tools use typed Zod input & output schemas, per-user bearer auth, and clea
 | `get_menu` | Fetch menu for an exact restaurant ID (e.g. `R001`) | Returns `RESTAURANT_NOT_FOUND` if unknown (no substitution). Includes per-dish `safe_for_user` and `blocked_reason`. |
 | `add_to_cart` | Add dish, change quantity, or remove item | Supports `mode: "add"` (default), `mode: "set"` (exact quantity), `remove: true` or `quantity: 0` (delete item), and `replace_cart: true` (switch restaurants). Enforces IST open hours and fail-closed diet/allergen checks. Any edit invalidates pending confirmations. |
 | `view_cart` | Inspect current user's cart | Server-computed line totals, subtotal, delivery fee (`₹0`), total, ETA, budget warning, and `> ₹2,000` flag. |
-| `preview_order` | Create a 10-minute single-use confirmation token | Optional `max_total` overrides the profile default budget and is stored on the confirmation. Flags `budget_exceeded` and `requires_high_value_confirm` (`total > 2000`). Re-checks open hours, diet, and allergens. |
-| `place_order` | Atomically place order inside `prisma.$transaction` | Requires `confirmation_token`. Rejects missing, expired, used, cancelled, other-user, or cart-changed tokens (`CONFIRMATION_*`, `CART_CHANGED`), closed restaurants, and safety violations. Optional `high_value_confirmed` (required when `> ₹2,000`) and `budget_override_confirmed` (required when over budget) for external MCP clients. **In Genie UI/agent, the model cannot pass these flags or the token—server code injects them only after verified user confirmation turns.** |
+| `preview_order` | Create a 10-minute single-use confirmation ID | Returns both `confirmation_id` (preferred) and `confirmation_token` (same value). Optional `max_total` overrides the profile default budget and is stored on the confirmation. Flags `budget_exceeded` and `requires_high_value_confirm` (`total > 2000`). Re-checks open hours, diet, and allergens. |
+| `place_order` | Atomically place order inside `prisma.$transaction` | Accepts `confirmation_id` (preferred) or `confirmation_token` (alias kept for compatibility). Requires at least one (`CONFIRMATION_MISSING`) and rejects if both are provided with different values (`CONFIRMATION_MISMATCH`). Fails if expired, already used, cancelled, another user's, or if the cart changed (`CONFIRMATION_*`, `CART_CHANGED`), closed restaurant, or safety violation. Optional `high_value_confirmed` (required when `> ₹2,000`) and `budget_override_confirmed` (required when over budget) for external MCP clients. **In Genie UI/agent, the model cannot pass these flags or the confirmation ID—server code injects them only after verified user confirmation turns.** |
 | `track_order` | Track persisted order status | Scoped strictly to authenticated user. Advances `PLACED` → `ACCEPTED` (30s) → `PREPARING` (45s) → `OUT_FOR_DELIVERY` (60s) → `DELIVERED` (60s) via DB-persisted `nextStatusAt`. |
 | `cancel_order` | Cancel an order | Allowed **only** in `PLACED` and `ACCEPTED` statuses (`ORDER_NOT_CANCELLABLE` afterward). |
 
@@ -204,7 +208,7 @@ All 8 tools use typed Zod input & output schemas, per-user bearer auth, and clea
 - [x] React + Vite + Tailwind mobile-friendly UI (streaming chat, tool-call trace, live cart panel, SSE order status tracker, profile & token screen)
 - [x] Resumable end-to-end eval harness (`npm run eval`)
 - [x] Render + TiDB Cloud Starter deployment blueprint (`render.yaml`) & documentation (`README.md`, `ARCHITECTURE.md`)
-- [x] Automated test suite (`16` test files, `58` tests passing)
+- [x] Automated test suite (`19` test files, `65` tests passing)
 
 ---
 

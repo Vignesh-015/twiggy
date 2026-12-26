@@ -8,6 +8,7 @@ import {
   listUserOrders,
   placeOrder,
   previewOrder,
+  resolveConfirmationId,
   trackOrder,
 } from '../services/commerce.js';
 import { AppError } from '../utils/errors.js';
@@ -17,7 +18,10 @@ const PreviewOrderSchema = z.object({
 });
 
 const PlaceOrderSchema = z.object({
-  confirmationToken: z.string().trim().min(1).max(128),
+  confirmation_id: z.string().trim().min(1).max(128).optional(),
+  confirmation_token: z.string().trim().min(1).max(128).optional(),
+  confirmationToken: z.string().trim().min(1).max(128).optional(),
+  confirmationId: z.string().trim().min(1).max(128).optional(),
   highValueConfirmed: z.boolean().optional(),
   budgetOverrideConfirmed: z.boolean().optional(),
 });
@@ -56,7 +60,17 @@ export function createOrdersRouter(prisma: PrismaClient, clock?: Clock): Router 
           'highValueConfirmed and budgetOverrideConfirmed are not allowed with a web JWT. Confirm orders through Genie chat or use an MCP bearer token.',
         );
       }
-      const order = await placeOrder(deps, req.user!, input);
+      const resolvedConfirmationId = resolveConfirmationId([
+        input.confirmation_id,
+        input.confirmationId,
+        input.confirmation_token,
+        input.confirmationToken,
+      ]);
+      const order = await placeOrder(deps, req.user!, {
+        confirmationId: resolvedConfirmationId,
+        highValueConfirmed: input.highValueConfirmed,
+        budgetOverrideConfirmed: input.budgetOverrideConfirmed,
+      });
       res.status(201).json(order);
     } catch (err) {
       next(err);

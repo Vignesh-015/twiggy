@@ -12,6 +12,7 @@ import {
   getRestaurantMenu,
   placeOrder,
   previewOrder,
+  resolveConfirmationId,
   searchRestaurants,
   trackOrder,
   type AuthUserContext,
@@ -439,11 +440,12 @@ export function createTwiggyMcpServer({
     {
       title: 'Preview Order',
       description:
-        'Validate the cart (open hours, fail-closed diet & allergens, server-computed totals), check budget (optional max_total overrides the profile default budget), flag orders above INR 2000, and create a single-use confirmation token valid for 10 minutes. Any subsequent cart change cancels this confirmation.',
+        'Validate the cart (open hours, fail-closed diet & allergens, server-computed totals), check budget (optional max_total overrides the profile default budget), flag orders above INR 2000, and create a single-use confirmation ID (returned as both confirmation_id and confirmation_token) valid for 10 minutes. Any subsequent cart change cancels this confirmation.',
       inputSchema: {
         max_total: z.number().int().positive().max(1_000_000).optional(),
       },
       outputSchema: {
+        confirmation_id: z.string(),
         confirmation_token: z.string(),
         expires_at: z.string(),
         ttl_minutes: z.number().int(),
@@ -494,9 +496,10 @@ export function createTwiggyMcpServer({
     {
       title: 'Place Order',
       description:
-        'Atomically place an order using the confirmation_token returned by preview_order. Fails if the token is missing, expired, already used, cancelled, belongs to another user, or if the cart changed. Orders above INR 2000 require high_value_confirmed=true; orders exceeding the stored budget require budget_override_confirmed=true. Both flags are optional for external MCP clients and enforced server-side.',
+        'Atomically place an order using the confirmation_id (preferred) or confirmation_token returned by preview_order. At least one is required; if both are provided they must match. Fails if missing, mismatched, expired, already used, cancelled, belongs to another user, or if the cart changed. Orders above INR 2000 require high_value_confirmed=true; orders exceeding the stored budget require budget_override_confirmed=true. Both flags are optional for external MCP clients and enforced server-side.',
       inputSchema: {
-        confirmation_token: z.string().trim().min(1).max(128),
+        confirmation_id: z.string().trim().min(1).max(128).optional(),
+        confirmation_token: z.string().trim().min(1).max(128).optional(),
         high_value_confirmed: z.boolean().optional(),
         budget_override_confirmed: z.boolean().optional(),
       },
@@ -504,8 +507,12 @@ export function createTwiggyMcpServer({
     },
     async (args) => {
       try {
+        const confirmationId = resolveConfirmationId([
+          args.confirmation_id,
+          args.confirmation_token,
+        ]);
         const order = await placeOrder(deps, user, {
-          confirmationToken: args.confirmation_token,
+          confirmationId,
           highValueConfirmed: args.high_value_confirmed,
           budgetOverrideConfirmed: args.budget_override_confirmed,
         });

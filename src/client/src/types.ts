@@ -75,6 +75,7 @@ export interface CartView {
 }
 
 export interface PreviewCardData {
+  confirmation_id?: string;
   confirmation_token: string;
   expires_at: string;
   ttl_minutes: number;

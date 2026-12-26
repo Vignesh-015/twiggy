@@ -84,9 +84,41 @@ export interface PreviewOrderInput {
 }
 
 export interface PlaceOrderInput {
-  confirmationToken: string;
+  confirmationId?: string;
+  confirmationToken?: string;
   highValueConfirmed?: boolean;
   budgetOverrideConfirmed?: boolean;
+}
+
+/**
+ * Resolves the confirmation ID/token when either or both alias fields are supplied.
+ * Requires at least one non-empty value and rejects if both are provided and differ.
+ */
+export function resolveConfirmationId(
+  values: Array<string | undefined | null>,
+): string {
+  const nonEmpty = values
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter((v) => v.length > 0);
+
+  if (nonEmpty.length === 0) {
+    throw new AppError(
+      400,
+      'CONFIRMATION_MISSING',
+      'A confirmation_id (or confirmation_token) from preview_order is required before placing an order.',
+    );
+  }
+
+  const unique = [...new Set(nonEmpty)];
+  if (unique.length > 1) {
+    throw new AppError(
+      400,
+      'CONFIRMATION_MISMATCH',
+      'Conflicting confirmation identifiers were provided. confirmation_id and confirmation_token must match.',
+    );
+  }
+
+  return unique[0]!;
 }
 
 export function computeCartHash(
@@ -902,6 +934,7 @@ export async function previewOrder(
   });
 
   return {
+    confirmation_id: token,
     confirmation_token: token,
     expires_at: expiresAt.toISOString(),
     ttl_minutes: CONFIRMATION_TTL_MINUTES,
@@ -940,18 +973,14 @@ export async function placeOrder(
 ) {
   const clock = deps.clock ?? systemClock;
   const now = clock();
-
-  if (!input.confirmationToken || input.confirmationToken.trim().length === 0) {
-    throw new AppError(
-      400,
-      'CONFIRMATION_MISSING',
-      'A confirmation token from preview_order is required before placing an order.',
-    );
-  }
+  const confirmationToken = resolveConfirmationId([
+    input.confirmationId,
+    input.confirmationToken,
+  ]);
 
   return deps.prisma.$transaction(async (tx) => {
     const confirmation = await tx.orderConfirmation.findUnique({
-      where: { token: input.confirmationToken.trim() },
+      where: { token: confirmationToken },
     });
 
     if (!confirmation) {

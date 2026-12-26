@@ -408,14 +408,16 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
 
     if (name === 'preview_order' && parsed.ok) {
       const p = parsed.data as {
+        confirmation_id?: string;
         confirmation_token: string;
         total: number;
         max_total: number | null;
         requires_high_value_confirm: boolean;
         budget_exceeded: boolean;
       };
+      const confirmId = p.confirmation_id ?? p.confirmation_token;
       confirmState = {
-        pendingConfirmationToken: p.confirmation_token,
+        pendingConfirmationToken: confirmId,
         pendingMaxTotal: p.max_total,
         awaitingFirstConfirm: true,
         awaitingHighValueConfirm: false,
@@ -424,7 +426,7 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
         budgetOverrideDone: false,
       };
       pendingMeta = {
-        token: p.confirmation_token,
+        token: confirmId,
         total: p.total,
         maxTotal: p.max_total,
         requiresHighValueConfirm: p.requires_high_value_confirm,
@@ -560,7 +562,7 @@ export async function runGenieTurn(input: RunGenieTurnInput): Promise<RunGenieTu
       inputSchema: z.object({}),
       execute: async () =>
         invokeMcp('place_order', {
-          confirmation_token: lockedMeta.token,
+          confirmation_id: lockedMeta.token,
           ...(verifiedHighValue ? { high_value_confirmed: true } : {}),
           ...(verifiedBudgetOverride ? { budget_override_confirmed: true } : {}),
         }),
